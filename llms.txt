@@ -1,0 +1,11 @@
+# RAG en producción
+
+> Cómo construir, asegurar y operar un sistema de generación aumentada por recuperación (RAG) que responde con los documentos de la empresa: las opciones de implementación (servicio administrado, plataforma abierta, framework o a la medida), la evaluación primero, la tubería de indexación (documentos, partición, embeddings, base vectorial, frescura), la tubería de consulta (búsqueda híbrida, reordenamiento, reescritura, citas, RAG agéntico y GraphRAG) y la seguridad y la privacidad de punta a punta: permisos, datos personales, borrado, ataques y operación.
+
+Curso visual e interactivo de Alexander A. Ramírez M., con licencia CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/deed.es). Sitio: https://aaramirez.github.io/rag-en-produccion/
+
+Cada página tiene su versión en Markdown (el mismo nombre con .md). El curso entero en un solo archivo: https://aaramirez.github.io/rag-en-produccion/curso-completo.md
+
+## Tabla de contenido
+
+- [Tabla de contenido](https://aaramirez.github.io/rag-en-produccion/temario.md)
