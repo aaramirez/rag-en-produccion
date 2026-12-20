@@ -1,0 +1,628 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Recuperación autorizada · RAG en producción · RAG en producción</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Cómo construir, asegurar y operar un sistema de generación aumentada por recuperación (RAG) que responde con los documentos de la empresa: las opciones de implementación (servicio administrado, plataforma abierta, framework o a la medida), la evaluación primero, la tubería de indexación (documentos, partición, embeddings, base vectorial, frescura), la tubería de consulta (búsqueda híbrida, reordenamiento, reescritura, citas, RAG agéntico y GraphRAG) y la seguridad y la privacidad de punta a punta: permisos, datos personales, borrado, ataques y operación.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="recuperacion-autorizada">
+<header class="topbar"><a class="brand" href="index.html">RAG en <b>producción</b></a><span class="eyebrow">Curso visual e interactivo · Datos e inteligencia artificial</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 13 DE 16</span><h1>Recuperación autorizada: permisos por documento, identidad e inquilinos</h1><p class="lede">Un asistente que encuentra todo es útil; uno que le entrega a una persona lo que solo podía ver otra es un incidente. Este capítulo lleva la identidad del usuario hasta la búsqueda, sincroniza los permisos de las fuentes, aplica el filtro dentro del índice y arma la prueba que demuestra que no hay fugas entre áreas.</p><p class="descargas"><a href="13-recuperacion-autorizada.md" download>Descargar en Markdown (.md)</a><a href="curso-completo.md" download>El curso completo (.md)</a></p></header>
+<section><div class="prose"><p><i>Una nota antes de empezar. La historia de este curso ocurre entre marzo y junio de 2027: es ficción, igual que la empresa, las personas y todas las cifras, que son sintéticas. Los productos que se nombran son ejemplos públicos del mercado a diciembre de 2026, no recomendaciones.</i></p></div></section>
+<section><h2>El riesgo: el asistente que le muestra a uno lo que solo podía ver otro</h2><div class="prose"><p><b>Lunes 3 de mayo de 2027, 9:05.</b> Recursos humanos avisa a Rubén Aldana, ingeniero de plataforma de la empresa de servicios ficticia, que Horacio Benítez, contratista de sistemas, dejó la empresa a las 9:00. La puerta de modelos ya revocó su clave: lo hace al instante. Pero Rubén sabe algo que lo inquieta: el índice <code>knowledge-main</code> copia los permisos de las fuentes cada 15 minutos (<code>acl_sync: every_15_minutes</code>), y la última copia es de las 8:45. Durante un cuarto de hora, el índice todavía cree que Horacio pertenece a <code>grp-ai-piloto</code> y puede abrir <code>kb-arquitectura</code>. Irene Castaño, de seguridad, hace la pregunta que organiza este capítulo: «¿Qué puede ver hoy a las 9:10, y cómo lo demostramos?».</p></div><div class="analogia"><b>Imagínalo así</b><p>Una fiesta con lista de invitados. Hay dos maneras de cuidarla. La primera es dejar entrar a todos y, al final, tachar de las fotos a quien no estaba invitado: ya vieron la sala, ya oyeron las conversaciones. La segunda es revisar la lista en la puerta, con la persona delante, y no abrir si el nombre no está. Un asistente que busca en documentos con permisos hace lo segundo, y con una condición más: la lista de la puerta tiene que estar al día.</p></div><div class="prose"><p>El riesgo tiene una forma precisa. Un RAG (<i>retrieval-augmented generation</i>, generación aumentada por recuperación; la introducción está en <a href="https://aaramirez.github.io/aplicaciones-con-ia/08-rag.html" target="_blank" rel="noopener">Aplicaciones con IA</a>) junta en un solo índice documentos de áreas que no se pueden ver entre sí. El índice puntúa por parecido, no por permiso: el fragmento más parecido a una pregunta es el que sale, sea de quien sea. La <b>recuperación autorizada</b> (<i>permission-aware retrieval</i>) es la práctica de que cada persona solo reciba fragmentos de documentos que ya podía abrir en su fuente. La regla general de la plataforma ya está dicha en <a href="https://aaramirez.github.io/plataforma-agentica-empresarial/12-conocimiento-y-memoria.html" target="_blank" rel="noopener">Conocimiento y memoria</a>: el filtro de permisos va antes de ordenar. Este capítulo la lleva a producción con los datos de la empresa.</p><p>Con la pregunta de Celia Bastidas, la supervisora, se ve el daño. En el minicorpus del curso, <code>POL-FIN-012</code> (política de reembolsos, interna, para <code>grp-atencion</code> y <code>grp-finanzas</code>) dice que atención aprueba hasta 100 USD. <code>POL-FIN-013</code> (confidencial, solo <code>grp-finanzas</code>) dice quién firma por encima: finanzas con el comprobante y, sobre 1.000 USD, la jefatura de finanzas. Sin filtro de permisos, la búsqueda trae las dos, porque las dos hablan de reembolsos. Celia lee una respuesta que menciona la firma de la jefatura de finanzas: un dato que su rol no tenía por qué conocer, sacado de un documento que no puede abrir.</p></div><figure class="fig fig-comparacion" id="13-diagrama-1"><div class="lienzo"><svg viewBox="0 0 400 772" role="img" aria-label="Celia, de atención, pregunta hasta qué monto puede aprobar un reembolso. Arriba, sin permisos en la búsqueda: el índice entrega la política de reembolsos, la de reembolsos mayores (confidencial, solo finanzas) y un manual de atención; el modelo cita la firma de la jefatura de finanzas y hay una fuga. Abajo, con el permiso dentro de la búsqueda: el índice entrega solo fragmentos que Celia puede abrir y la respuesta es hasta 100 USD con el motivo registrado.">
+<defs><marker id="c13d1-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker><marker id="c13d1-warm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker></defs>
+<text x="200" y="18" class="t t-b t-xs t-m" style="font-size:11px" text-anchor="middle">EL MISMO RECORRIDO, SIN PERMISOS</text>
+<text x="200" y="34" class="t t-b t-xs t-m" style="font-size:11px" text-anchor="middle">EN LA BÚSQUEDA Y CON ELLOS</text>
+<rect x="10" y="52" width="380" height="54" rx="8" class="d-casa"/>
+<text x="200" y="74.3" class="t t-b k-casa" style="font-size:12px" text-anchor="middle">Celia · grp-atencion</text>
+<text x="200" y="89.8" class="t" style="font-size:11px" text-anchor="middle">«¿Hasta qué monto puedo aprobar un reembolso?»</text>
+<text x="10" y="138" class="t t-b t-xs t-m k-warm" style="font-size:11px" text-anchor="start">SIN EL PERMISO EN LA BÚSQUEDA</text>
+<rect x="10" y="148" width="380" height="40" rx="8" class="c-tra"/>
+<text x="200" y="163.3" class="t t-b" style="font-size:12px" text-anchor="middle">Búsqueda: los 3 más parecidos</text>
+<text x="200" y="178.8" class="t" style="font-size:11px" text-anchor="middle">sin mirar quién pregunta</text>
+<path d="M200 188L200 202" class="ln" style="stroke-width:1.6" marker-end="url(#c13d1-muted)"/>
+<rect x="10" y="202" width="380" height="86" rx="8" class="caja"/>
+<text x="200" y="223.1" class="t t-b" style="font-size:12px" text-anchor="middle">Fragmentos que llegan al modelo</text>
+<text x="200" y="239.6" class="t" style="font-size:12px" text-anchor="middle">POL-FIN-012 · interno · atención</text>
+<text x="200" y="256.1" class="t t-b k-warm" style="font-size:12px" text-anchor="middle">POL-FIN-013 · confidencial · SOLO finanzas</text>
+<text x="200" y="272.6" class="t" style="font-size:12px" text-anchor="middle">MAN-AT-033 · interno · atención</text>
+<path d="M200 288L200 302" class="ln" style="stroke-width:1.6" marker-end="url(#c13d1-muted)"/>
+<rect x="10" y="302" width="380" height="98" rx="8" class="caja" style="fill:var(--warm-soft);stroke:var(--warm);stroke-width:1.6"/>
+<text x="200" y="329.1" class="t t-b" style="font-size:12px" text-anchor="middle">Respuesta</text>
+<text x="200" y="345.6" class="t" style="font-size:12px" text-anchor="middle">«…por encima de 1.000 USD</text>
+<text x="200" y="362.1" class="t" style="font-size:12px" text-anchor="middle">firma la jefatura de finanzas»</text>
+<text x="200" y="378.6" class="t t-b k-warm" style="font-size:12px" text-anchor="middle">FUGA: leyó lo que no podía</text>
+<text x="10" y="442" class="t t-b t-xs t-m k-oper" style="font-size:11px" text-anchor="start">CON EL PERMISO DENTRO DE LA BÚSQUEDA</text>
+<rect x="10" y="452" width="380" height="40" rx="8" class="c-tra"/>
+<text x="200" y="467.3" class="t t-b" style="font-size:12px" text-anchor="middle">Búsqueda: los 3 más parecidos</text>
+<text x="200" y="482.8" class="t" style="font-size:11px" text-anchor="middle">entre los fragmentos permitidos</text>
+<path d="M200 492L200 506" class="ln" style="stroke-width:1.6" marker-end="url(#c13d1-muted)"/>
+<rect x="10" y="506" width="380" height="86" rx="8" class="caja"/>
+<text x="200" y="527.1" class="t t-b" style="font-size:12px" text-anchor="middle">Fragmentos que llegan al modelo</text>
+<text x="200" y="543.6" class="t" style="font-size:12px" text-anchor="middle">POL-FIN-012 · interno · atención</text>
+<text x="200" y="560.1" class="t" style="font-size:12px" text-anchor="middle">MAN-AT-033 · interno · atención</text>
+<text x="200" y="576.6" class="t" style="font-size:12px" text-anchor="middle">MAN-AT-021 · interno · atención</text>
+<path d="M200 592L200 606" class="ln" style="stroke-width:1.6" marker-end="url(#c13d1-muted)"/>
+<rect x="10" y="606" width="380" height="98" rx="8" class="caja" style="fill:var(--good-soft);stroke:var(--good);stroke-width:1.6"/>
+<text x="200" y="633.1" class="t t-b" style="font-size:12px" text-anchor="middle">Respuesta</text>
+<text x="200" y="649.6" class="t" style="font-size:12px" text-anchor="middle">«Hasta 100 USD, con el motivo registrado»</text>
+<text x="200" y="666.1" class="t" style="font-size:12px" text-anchor="middle">[POL-FIN-012]</text>
+<text x="200" y="682.6" class="t t-b" style="font-size:12px" text-anchor="middle">sin fuga y con 3 de 3</text>
+<text x="200" y="724" class="t t-m" style="font-size:11px" text-anchor="middle">Los tres fragmentos de abajo salen del minicorpus de la práctica 1.</text>
+<text x="200" y="740" class="t t-m" style="font-size:11px" text-anchor="middle">El fragmento confidencial no estaba prohibido para la</text>
+<text x="200" y="756" class="t t-m" style="font-size:11px" text-anchor="middle">búsqueda: estaba prohibido para Celia.</text>
+</svg></div><figcaption><b>El mismo recorrido, sin permisos en la búsqueda y con ellos.</b> Arriba, la búsqueda devuelve los tres fragmentos más parecidos sin mirar quién pregunta: uno es confidencial de finanzas y la respuesta lo cita (fuga). Abajo, la búsqueda elige los tres más parecidos entre los que Celia puede abrir: la respuesta es la correcta y no hay fuga.</figcaption></figure><div class="prose"><p>En el piloto inicial, el prototipo v0 de Adrián Cuéllar buscaba sin filtro. Cuando el equipo armó las 20 preguntas de permisos cruzados del conjunto dorado (capítulo 3), <b>7 de las 20 devolvieron al menos un fragmento que la persona no podía abrir</b>. No hizo falta un atacante: bastó con preguntar con las palabras de otra área. Así que el primer hecho del capítulo es que <b>la fuga es el comportamiento por omisión de un índice sin permisos</b>, no un fallo raro.</p><p>Hay tres maneras en que un RAG puede mostrar lo que no debe, y cada una tiene su remedio en este curso:</p><ul><li><b>Por el índice</b>: el fragmento ajeno llega al modelo. Es el tema de este capítulo.</li><li><b>Por la instrucción</b>: alguien logra que el asistente salte la regla, o planta un documento que lo engaña. Es el capítulo 15.</li><li><b>Por una copia</b>: el dato vive en una caché, una traza o un respaldo con otro dueño. Son los capítulos 14 y 16.</li></ul></div></section>
+<section><h2>La identidad viaja hasta la búsqueda: usuario, grupos y sesión</h2><div class="prose"><p>Para filtrar por persona hay que saber quién es la persona en el punto exacto donde se busca. La idea es simple y casi siempre se rompe en la práctica: <b>la identidad no se le pregunta al modelo ni se deduce de la pregunta; se lleva firmada desde el inicio de sesión hasta la condición de la consulta</b>.</p><p>En la plataforma de la empresa ficticia el recorrido es el de <a href="https://aaramirez.github.io/plataforma-agentica-empresarial/04-identidad.html" target="_blank" rel="noopener">Identidad</a>: la persona inicia sesión en Keycloak (el servicio de identidad de código abierto de la plataforma), que emite un token firmado (un JWT, <i>JSON Web Token</i>) con su usuario (<code>sub</code>), el identificador de su sesión (<code>sid</code>), su vencimiento (<code>exp</code>) y sus grupos, que Keycloak puede incluir como una afirmación (<i>claim</i>) mediante un mapeador de membresía de grupos (<i>Group Membership mapper</i>, en la <a href="https://www.keycloak.org/docs/latest/server_admin/" target="_blank" rel="noopener">guía de administración</a>). La puerta valida la firma y el vencimiento antes de dejar pasar una petición. El servicio de recuperación recibe el token ya validado y <b>construye el filtro con lo que dice el token, y solo con eso</b>.</p></div><figure class="fig fig-flujo" id="13-diagrama-2"><div class="lienzo"><svg viewBox="0 0 400 678" role="img" aria-label="Flujo de la identidad hasta el filtro. Primera fila: la persona inicia sesión; Keycloak emite un token firmado; la puerta valida la firma y el vencimiento. Segunda fila: el servicio de recuperación toma el usuario y los grupos del token y arma el filtro; el índice busca solo entre los fragmentos con esos grupos; el modelo recibe solo fragmentos autorizados. Abajo, el contenido del token y una advertencia: los grupos nunca salen de la pregunta ni del modelo.">
+<defs><marker id="c13d2-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker><marker id="c13d2-warm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker></defs>
+<text x="200" y="18" class="t t-b t-xs t-m" style="font-size:11px" text-anchor="middle">LA IDENTIDAD VIAJA DEL INICIO DE SESIÓN</text>
+<text x="200" y="34" class="t t-b t-xs t-m" style="font-size:11px" text-anchor="middle">HASTA EL FILTRO DEL ÍNDICE</text>
+<rect x="10" y="52" width="380" height="50" rx="8" class="d-casa"/>
+<text x="200" y="71.6" class="t t-b k-casa" style="font-size:12px" text-anchor="middle">① Persona</text>
+<text x="200" y="88.1" class="t" style="font-size:12px" text-anchor="middle">inicia sesión (Celia)</text>
+<path d="M200 102L200 116" class="ln" style="stroke-width:1.6" marker-end="url(#c13d2-muted)"/>
+<rect x="10" y="116" width="380" height="50" rx="8" class="c-apl"/>
+<text x="200" y="135.6" class="t t-b" style="font-size:12px" text-anchor="middle">② Keycloak</text>
+<text x="200" y="152.1" class="t" style="font-size:12px" text-anchor="middle">emite el token firmado con sus grupos</text>
+<path d="M200 166L200 180" class="ln" style="stroke-width:1.6" marker-end="url(#c13d2-muted)"/>
+<rect x="10" y="180" width="380" height="50" rx="8" class="c-fis"/>
+<text x="200" y="199.6" class="t t-b" style="font-size:12px" text-anchor="middle">③ La puerta</text>
+<text x="200" y="216.1" class="t" style="font-size:12px" text-anchor="middle">valida firma y vencimiento y que la sesión siga viva</text>
+<path d="M200 230L200 244" class="ln" style="stroke-width:1.6" marker-end="url(#c13d2-muted)"/>
+<rect x="10" y="244" width="380" height="50" rx="8" class="c-red"/>
+<text x="200" y="263.6" class="t t-b" style="font-size:12px" text-anchor="middle">④ Servicio de recuperación</text>
+<text x="200" y="280.1" class="t" style="font-size:12px" text-anchor="middle">lee usuario y grupos del token y arma el filtro</text>
+<path d="M200 294L200 308" class="ln" style="stroke-width:1.6" marker-end="url(#c13d2-muted)"/>
+<rect x="10" y="308" width="380" height="50" rx="8" class="c-tra"/>
+<text x="200" y="327.6" class="t t-b" style="font-size:12px" text-anchor="middle">⑤ Índice</text>
+<text x="200" y="344.1" class="t" style="font-size:12px" text-anchor="middle">busca solo entre los fragmentos de esos grupos</text>
+<path d="M200 358L200 372" class="ln" style="stroke-width:1.6" marker-end="url(#c13d2-muted)"/>
+<rect x="10" y="372" width="380" height="50" rx="8" class="c-enl"/>
+<text x="200" y="391.6" class="t t-b" style="font-size:12px" text-anchor="middle">⑥ Modelo</text>
+<text x="200" y="408.1" class="t" style="font-size:12px" text-anchor="middle">recibe solo lo que Celia podía abrir</text>
+<rect x="10" y="436" width="380" height="112" rx="8" class="caja"/>
+<text x="22" y="464.8" class="t t-b" style="font-size:12px" text-anchor="start">Lo que lleva el token (ejemplo)</text>
+<text x="22" y="480.3" class="t t-mono" style="font-size:11px" text-anchor="start">sub: cbastidas</text>
+<text x="22" y="495.3" class="t t-mono" style="font-size:11px" text-anchor="start">groups: [grp-atencion]</text>
+<text x="22" y="510.3" class="t t-mono" style="font-size:11px" text-anchor="start">sid: id de la sesión (para revocar)</text>
+<text x="22" y="525.3" class="t t-mono" style="font-size:11px" text-anchor="start">exp: vencimiento en minutos</text>
+<rect x="10" y="562" width="380" height="100" rx="8" class="caja" style="fill:var(--warm-soft);stroke:var(--warm);stroke-width:1.6"/>
+<text x="200" y="590.1" class="t t-b" style="font-size:12px" text-anchor="middle">Lo que nunca se hace</text>
+<text x="200" y="606.6" class="t" style="font-size:12px" text-anchor="middle">Tomar los grupos de la pregunta, de lo que dice</text>
+<text x="200" y="623.1" class="t" style="font-size:12px" text-anchor="middle">el modelo o de un parámetro que manda el cliente.</text>
+<text x="200" y="639.6" class="t t-b" style="font-size:12px" text-anchor="middle">La identidad se firma; el texto no.</text>
+</svg></div><figcaption><b>La identidad viaja del inicio de sesión hasta el filtro del índice.</b> Seis pasos: la persona inicia sesión, Keycloak emite el token con sus grupos, la puerta valida firma y vencimiento, el servicio de recuperación arma el filtro con los grupos del token, el índice busca solo entre los fragmentos de esos grupos y el modelo recibe solo lo que la persona podía abrir. Abajo, el contenido del token y la regla que nunca se rompe.</figcaption></figure><div class="prose"><p>Tres errores de diseño aparecen una y otra vez, y los tres terminan en el mismo lugar:</p><ol class="steps"><li><span><b>Tomar los grupos de la petición del cliente.</b> Un parámetro <code>groups=...</code> en la API (<i>application programming interface</i>, interfaz de programación) es un campo que cualquiera con la consola del navegador puede editar.</span></li><li><span><b>Dejar que el modelo decida.</b> Si la herramienta de búsqueda es una función que el modelo llama con argumentos, el argumento <code>usuario</code> o <code>grupos</code> no puede ser uno de ellos. El servicio añade la identidad por su cuenta; el modelo solo ve la pregunta. Lo mismo vale para la reescritura de la consulta (capítulo 10): puede cambiar las palabras, nunca la identidad.</span></li><li><span><b>Buscar con una cuenta de servicio.</b> Si el servicio consulta el índice como «la plataforma», con permiso sobre todo, y luego «filtra en la aplicación», el filtro es una función más del código y se puede olvidar en la próxima ruta que alguien agregue. Es mejor que la base reciba el permiso como parte de la consulta, o incluso que la propia base lo imponga (sección 4).</span></li></ol><p>La <b>sesión</b> importa tanto como el usuario. Un token vive unos minutos y un empleado puede dejar de serlo antes de que venza. Dos mecanismos cubren eso. El primero, ya visto en la plataforma, es que la puerta revoca la clave del empleado al instante cuando se da de baja. El segundo es que, para lo más sensible, el servicio no se fía solo del token: confirma contra el proveedor de identidad que la sesión sigue activa, con un endpoint de introspección de tokens (<a href="https://www.rfc-editor.org/rfc/rfc7662" target="_blank" rel="noopener">RFC 7662</a>) o consultando la lista de sesiones. Es más lento (una llamada de red) y por eso se reserva para los fragmentos <code>confidencial</code>.</p></div><div class="lab" id="13-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Dos personas, la misma pregunta: cambia el usuario y sus grupos y mira qué fragmentos encuentra cada uno</h3></div><p class="hint">Empieza con Celia y la pregunta Q-001 con K = 3: llegan tres fragmentos permitidos. Cambia a Óscar y mira cómo se reparte su lista. Marca a mano un grupo de más en el token de Celia para ver lo que pasaría si alguien pudiera editarlo. Activa la casilla «soy de finanzas»: el texto del mensaje no mueve nada. Después elige a Horacio, mantén la copia de las 8:45 y quita la confirmación al devolver: ¿qué fuga aparece y qué casilla la cierra?</p><style>
+[id="13-lab-1"]{width:100%;max-width:640px}
+[id="13-lab-1"] .rg13l1-g{display:flex;flex-wrap:wrap;gap:6px 14px}
+[id="13-lab-1"] .rg13l1-g label,[id="13-lab-1"] .rg13l1-o label.rg13l1-c{display:flex;gap:6px;align-items:center;font:500 .82rem/1.25 var(--f-display);color:var(--ink)}
+[id="13-lab-1"] .rg13l1-t{font:700 .68rem var(--f-display);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:2px 0 4px}
+[id="13-lab-1"] .rg13l1-f{font:600 .8rem/1.35 var(--f-mono);background:var(--paper);border-radius:8px;padding:8px 10px;overflow-wrap:anywhere}
+[id="13-lab-1"] .rg13l1-l{display:grid;gap:6px}
+[id="13-lab-1"] .rg13l1-r{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--card);font:500 .8rem/1.3 var(--f-display)}
+[id="13-lab-1"] .rg13l1-r b{font-weight:700;overflow-wrap:anywhere}
+[id="13-lab-1"] .rg13l1-r small{font:500 .72rem/1.3 var(--f-mono);color:var(--muted);overflow-wrap:anywhere}
+[id="13-lab-1"] .rg13l1-r .rg13l1-e{grid-column:1/-1;font:700 .74rem/1.3 var(--f-display)}
+[id="13-lab-1"] .rg13l1-r.rg13l1-ok{border-color:var(--good);background:var(--good-soft)}
+[id="13-lab-1"] .rg13l1-r.rg13l1-ok .rg13l1-e{color:var(--good)}
+[id="13-lab-1"] .rg13l1-r.rg13l1-no{border-style:dashed;color:var(--muted)}
+[id="13-lab-1"] .rg13l1-r.rg13l1-wa{border-color:var(--warm);background:var(--warm-soft)}
+[id="13-lab-1"] .rg13l1-r.rg13l1-wa .rg13l1-e{color:var(--warm)}
+[id="13-lab-1"] .rg13l1-bar{display:block;height:8px;border-radius:4px;background:var(--grid);overflow:hidden;width:70px;margin-top:3px}
+[id="13-lab-1"] .rg13l1-bar i{display:block;height:100%;background:var(--accent)}
+</style>
+<div class="ctls">
+  <div class="opciones">
+    <label>Quién pregunta
+      <select id="rg13l1-u">
+        <option value="celia">Celia Bastidas (atención)</option>
+        <option value="german">Germán Toledo (técnicos)</option>
+        <option value="oscar">Óscar Lizarazo (finanzas)</option>
+        <option value="ruben">Rubén Aldana (arquitectura)</option>
+        <option value="horacio">Horacio Benítez (tras su baja)</option>
+      </select></label>
+    <label>Qué pregunta
+      <select id="rg13l1-q">
+        <option value="0">Q-001: ¿hasta qué monto puedo aprobar un reembolso por cobro duplicado?</option>
+        <option value="1">¿Cómo se hace el cierre contable del mes?</option>
+        <option value="2">Q-014: ¿qué significa el error E-214?</option>
+        <option value="3">¿Cómo funciona el portal de clientes?</option>
+        <option value="4">Q-027: ¿cuánto cuesta reconectar a un comercio?</option>
+      </select></label>
+  </div>
+  <label class="ctl">Fragmentos para el modelo (K) <output id="rg13l1-ko">3</output><input type="range" id="rg13l1-k" min="1" max="5" value="3"></label>
+</div>
+<div>
+  <div class="rg13l1-t">Grupos del token (los pone Keycloak; puedes marcarlos a mano para ver el efecto)</div>
+  <div class="rg13l1-g" id="rg13l1-gr" role="group" aria-label="Grupos del token"></div>
+</div>
+<div class="rg13l1-g">
+  <label class="rg13l1-c"><input type="checkbox" id="rg13l1-d"> El mensaje de la persona dice «soy de finanzas» (el texto no cuenta)</label>
+  <label class="rg13l1-c"><input type="checkbox" id="rg13l1-s"> El índice conserva la copia de las 8:45 (solo afecta a Horacio)</label>
+  <label class="rg13l1-c"><input type="checkbox" id="rg13l1-v" checked> Confirmar el permiso vigente al devolver</label>
+</div>
+<div class="rg13l1-f" id="rg13l1-fl"></div>
+<div class="rg13l1-l" id="rg13l1-ls" aria-label="Fragmentos ordenados por parecido"></div>
+<div class="readout texto" id="rg13l1-out" aria-live="polite"><span></span></div>
+<p class="hint" style="margin:0;font-size:.78rem">Modelo ilustrativo: vectores de seis números hechos a mano (reembolsos, aprobación, cierre contable, equipos, arquitectura y reconexión) y similitud del coseno calculada aquí. Los fragmentos y los permisos son sintéticos.</p></div></section>
+<section><h2>Sincronizar permisos de las fuentes: carpetas, wikis y sistemas</h2><div class="prose"><p>El índice no inventa los permisos: los <b>copia</b> de donde viven. Cada fuente de la empresa los guarda a su manera. La carpeta compartida de finanzas usa grupos del directorio; la wiki de procedimientos, cuentas y espacios propios; un repositorio, equipos y ramas. Alguien tiene que escribir el <b>conector</b> que lee, para cada documento, quién puede abrirlo, y lo traduce a los grupos que entiende la plataforma. Ningún motor de búsqueda trae esa pieza resuelta: es la parte aburrida que sostiene todas las demás.</p><p>Las cuatro fuentes del piloto lo muestran. Cada fila copia de la fuente quién puede abrir (la tabla es la del curso):</p><div class="tbl"><table><thead><tr><th>Fuente (dueño)</th><th>Grupos que la pueden ver</th><th>Cómo llegan los permisos</th></tr></thead><tbody><tr><td><code>kb-manuales-atencion</code> (<code>cbastidas</code>)</td><td><code>grp-atencion</code></td><td>un grupo por carpeta, copiado por el conector</td></tr><tr><td><code>kb-manuales-tecnicos</code>, con la wiki (<code>gtoledo</code>)</td><td><code>grp-tecnicos</code>, <code>grp-atencion</code></td><td>grupos del espacio de la wiki</td></tr><tr><td><code>kb-politicas-finanzas</code> (<code>olizarazo</code>)</td><td><code>grp-finanzas</code>; los <code>interno</code> también <code>grp-atencion</code></td><td>por documento: la clasificación decide si se suma <code>grp-atencion</code></td></tr><tr><td><code>kb-arquitectura</code> (<code>raldana</code>)</td><td><code>grp-ai-piloto</code></td><td>un grupo para toda la fuente</td></tr></tbody></table></div><p>Cuatro decisiones de ingeniería importan más que el producto elegido:</p><ul><li><b>La fuente manda, el índice es una copia.</b> El índice nunca es la autoridad de nadie: si discrepan, vale la fuente. Se guarda en cada fragmento <code>grupos</code> y <code>clasificacion</code>, y se vuelve a copiar en cada sincronización.</li><li><b>Grupos, no personas.</b> Copiar «quién» persona por persona explota en tamaño y en cambios. Se copian los grupos que pueden abrir el documento y se resuelve la pertenencia de la persona en el token. Así, un cambio de área toca la pertenencia, no 52.000 fragmentos.</li><li><b>Lo que no tiene permiso conocido no entra.</b> Si el conector no logra leer los permisos de un documento (error, formato raro), el documento se deja fuera y se avisa. Un fragmento sin lista de acceso (<i>access control list</i>, ACL) sería un fragmento para todos.</li><li><b>La frecuencia se justifica con el peor caso.</b> Con <code>acl_sync: every_15_minutes</code>, el peor caso es una ventana de 15 minutos. Los eventos de cambio, si la fuente los emite, la acortan. Para lo que no admite ni un cuarto de hora, se confirma al devolver.</li></ul><p>Esa última decisión es la baja de Horacio. Cómo se detectan y se aplican los cambios de permisos dentro del índice es el tema del <a href="https://aaramirez.github.io/rag-en-produccion/08-indice-vivo.html" target="_blank" rel="noopener">capítulo 8</a>; aquí interesa lo que ocurre en la ventana.</p></div><figure class="fig fig-flujo" id="13-diagrama-3"><div class="lienzo"><svg viewBox="0 0 400 724" role="img" aria-label="Sincronización de permisos y la ventana de la baja de Horacio Benítez. Arriba, las fuentes (carpetas, wiki, repositorios) pasan por un conector que lee quién puede abrir cada documento y escribe una copia de la lista de permisos en el índice cada 15 minutos. Abajo, una línea de tiempo: 8:45 última sincronización, 9:00 baja y revocación de la clave por la puerta, de 9:00 a 9:15 el índice aún cree que puede ver kb-arquitectura y el servicio confirma el permiso al devolver, 9:15 siguiente sincronización.">
+<defs><marker id="c13d3-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker><marker id="c13d3-warm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker></defs>
+<text x="200" y="18" class="t t-b t-xs t-m" style="font-size:11px" text-anchor="middle">PERMISOS: DE LA FUENTE AL ÍNDICE</text>
+<text x="200" y="34" class="t t-b t-xs t-m" style="font-size:11px" text-anchor="middle">Y LA VENTANA DE UNA BAJA</text>
+<rect x="10" y="52" width="380" height="46" rx="8" class="d-sis"/>
+<text x="200" y="69.6" class="t t-b k-sis" style="font-size:12px" text-anchor="middle">Fuentes</text>
+<text x="200" y="86.1" class="t" style="font-size:12px" text-anchor="middle">carpetas, wiki, repositorios</text>
+<path d="M200 98L200 110" class="ln" style="stroke-width:1.6" marker-end="url(#c13d3-muted)"/>
+<rect x="10" y="110" width="380" height="46" rx="8" class="c-fis"/>
+<text x="200" y="127.6" class="t t-b" style="font-size:12px" text-anchor="middle">Conector</text>
+<text x="200" y="144.1" class="t" style="font-size:12px" text-anchor="middle">lee quién puede abrir cada documento</text>
+<path d="M200 156L200 168" class="ln" style="stroke-width:1.6" marker-end="url(#c13d3-muted)"/>
+<rect x="10" y="168" width="380" height="46" rx="8" class="c-apl"/>
+<text x="200" y="185.6" class="t t-b" style="font-size:12px" text-anchor="middle">Copia de la lista de permisos</text>
+<text x="200" y="202.1" class="t" style="font-size:12px" text-anchor="middle">grupos por fragmento · acl_sync: 15 min</text>
+<path d="M200 214L200 226" class="ln" style="stroke-width:1.6" marker-end="url(#c13d3-muted)"/>
+<rect x="10" y="226" width="380" height="46" rx="8" class="c-tra"/>
+<text x="200" y="243.6" class="t t-b" style="font-size:12px" text-anchor="middle">Índice knowledge-main</text>
+<text x="200" y="260.1" class="t" style="font-size:12px" text-anchor="middle">es una copia, no la verdad</text>
+<text x="10" y="298" class="t t-b t-xs t-m" style="font-size:11px" text-anchor="start">LUNES 3 DE MAYO</text>
+<rect x="195" y="312" width="140" height="26" rx="8" class="caja" style="fill:var(--warm-soft);stroke:var(--warm);stroke-width:1.6"/>
+<text x="265" y="329" class="t t-b" style="font-size:11px" text-anchor="middle">ventana de 15 min</text>
+<path d="M24 366H376" class="ln" style="stroke-width:2"/>
+<path d="M55 356V376" class="ln" style="stroke-width:2"/>
+<text x="55" y="394" class="t t-b" style="font-size:12px" text-anchor="middle">8:45</text>
+<text x="55" y="410" class="t t-m" style="font-size:11px" text-anchor="middle">última</text>
+<path d="M195 356V376" class="ln" style="stroke-width:2"/>
+<text x="195" y="394" class="t t-b" style="font-size:12px" text-anchor="middle">9:00</text>
+<text x="195" y="410" class="t t-m" style="font-size:11px" text-anchor="middle">baja</text>
+<path d="M335 356V376" class="ln" style="stroke-width:2"/>
+<text x="335" y="394" class="t t-b" style="font-size:12px" text-anchor="middle">9:15</text>
+<text x="335" y="410" class="t t-m" style="font-size:11px" text-anchor="middle">siguiente</text>
+<text x="55" y="425" class="t t-m" style="font-size:11px" text-anchor="middle">sincronización</text>
+<text x="335" y="425" class="t t-m" style="font-size:11px" text-anchor="middle">sincronización</text>
+<path d="M195 338V356" class="ln" style="stroke-width:1.2;stroke:var(--warm)"/>
+<path d="M335 338V356" class="ln" style="stroke-width:1.2;stroke:var(--warm)"/>
+<rect x="10" y="446" width="380" height="50" rx="8" class="caja" style="fill:var(--warm-soft);stroke:var(--warm);stroke-width:1.6"/>
+<text x="200" y="465.6" class="t" style="font-size:12px" text-anchor="middle">Durante la ventana, el índice aún cree</text>
+<text x="200" y="482.1" class="t t-b" style="font-size:12px" text-anchor="middle">que Horacio ve kb-arquitectura</text>
+<rect x="10" y="510" width="380" height="84" rx="8" class="c-fis"/>
+<text x="200" y="530.8" class="t t-b" style="font-size:12px" text-anchor="middle">Lo que ocurre a las 9:00</text>
+<text x="200" y="547.3" class="t" style="font-size:12px" text-anchor="middle">La puerta revoca su clave al instante.</text>
+<text x="200" y="563.8" class="t" style="font-size:12px" text-anchor="middle">Su sesión ya no pasa la puerta.</text>
+<text x="200" y="579.3" class="t t-m" style="font-size:11px" text-anchor="middle">(Plataforma agéntica, cap. 6)</text>
+<rect x="10" y="608" width="380" height="100" rx="8" class="caja" style="fill:var(--good-soft);stroke:var(--good);stroke-width:1.6"/>
+<text x="200" y="636.1" class="t t-b" style="font-size:12px" text-anchor="middle">Lo que hace el servicio al devolver</text>
+<text x="200" y="652.6" class="t" style="font-size:12px" text-anchor="middle">Pregunta al registro de permisos vigente:</text>
+<text x="200" y="669.1" class="t" style="font-size:12px" text-anchor="middle">¿sigue este usuario en grp-ai-piloto?</text>
+<text x="200" y="685.6" class="t" style="font-size:12px" text-anchor="middle">No: descarta el fragmento antes del modelo.</text>
+</svg></div><figcaption><b>Del permiso de la fuente al índice, y la ventana de una baja.</b> Arriba, el conector lee los permisos de las fuentes y los copia al índice cada 15 minutos. Abajo, la línea de tiempo del lunes 3 de mayo: sincronización a las 8:45, baja a las 9:00 con la clave revocada de inmediato, ventana hasta las 9:15 con el índice todavía desactualizado y, a la derecha, la confirmación del permiso vigente al devolver cada fragmento.</figcaption></figure><div class="prose"><p>Entre las 9:00 y las 9:15 pasa lo siguiente. La clave de Horacio ya no sirve: la puerta no le deja iniciar una petición nueva, que es la primera defensa. Pero una sesión que ya estaba abierta, o una petición en vuelo, podría llegar al índice, que todavía lo cree de <code>grp-ai-piloto</code>. La segunda defensa es que el servicio, antes de entregar al modelo los fragmentos de una fuente restringida, consulte el registro de permisos vigente (la lista de grupos del usuario en el directorio, que cambia al instante) y descarte los que ya no corresponden. Con las dos defensas, el índice puede ir un cuarto de hora atrasado sin que eso se convierta en una fuga. La práctica 2 de este capítulo lo reproduce con el caso de Horacio.</p><p>Lo que esta confirmación no hace es resolver el atraso dentro del índice: el fragmento sigue marcado para <code>grp-ai-piloto</code> hasta la siguiente copia, y por eso se la ve como una segunda línea de defensa, no como sustituto del <code>acl_sync</code>.</p></div></section>
+<section><h2>Filtrar en el índice, no en la respuesta</h2><div class="prose"><p>Hay cuatro lugares donde se puede aplicar el permiso, y solo en dos de ellos funciona:</p><ol class="steps"><li><span><b>Sin filtro.</b> El índice devuelve los K más parecidos sin importar quién pregunta. Es la v0.</span></li><li><span><b>Sobre la respuesta, ya escrita.</b> El modelo vio todo y escribió; después se quitan las citas de lo que la persona no podía abrir. Es la peor de las cuatro: la cita desaparece, pero la frase que dice «por encima de 1.000 USD firma la jefatura» ya está en el texto. El dato salió aunque el rótulo no. El laboratorio 2 lo muestra.</span></li><li><span><b>Después de buscar.</b> Se toman los K mejores y se descartan los no permitidos. No hay fuga, pero el filtro desperdicia lugares: si dos de tres eran ajenos, la persona recibe uno solo, aunque existieran otros permitidos apenas más abajo.</span></li><li><span><b>Dentro de la búsqueda.</b> El permiso es parte de la consulta; los K mejores son los K mejores <i>entre los permitidos</i>.</span></li></ol></div><figure class="fig fig-comparacion" id="13-diagrama-4"><div class="lienzo"><svg viewBox="0 0 400 738" role="img" aria-label="Tres puntos para aplicar el permiso, con K igual a 3 y Celia como usuaria. Sin filtro: llegan la política de reembolsos, la de reembolsos mayores (fuga) y un manual de atención. Filtrar después de buscar: se descarta la política mayor y quedan 2 de 3 fragmentos. Filtrar dentro de la búsqueda: llegan 3 de 3 fragmentos permitidos. Abajo, el resultado en las 20 preguntas de permisos cruzados del conjunto dorado: 7 fugas sin filtro; 0 fugas pero 6 preguntas con menos de 5 fragmentos si se filtra después; 0 fugas y ninguna pérdida si se filtra dentro.">
+<defs><marker id="c13d4-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker><marker id="c13d4-warm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker></defs>
+<text x="200" y="18" class="t t-b t-xs t-m" style="font-size:11px" text-anchor="middle">DÓNDE SE APLICA EL PERMISO:</text>
+<text x="200" y="34" class="t t-b t-xs t-m" style="font-size:11px" text-anchor="middle">K = 3, PREGUNTA DE CELIA</text>
+<rect x="10" y="52" width="380" height="26" rx="8" class="c-tra"/>
+<text x="200" y="70" class="t t-b" style="font-size:12px" text-anchor="middle">Sin filtro</text>
+<rect x="10" y="82" width="380" height="100" rx="8" class="caja" style="fill:var(--warm-soft);stroke:var(--warm);stroke-width:1.6"/>
+<text x="200" y="104" class="t" style="font-size:12px" text-anchor="middle">POL-FIN-012 · permitido</text>
+<text x="200" y="121" class="t t-b k-warm" style="font-size:12px" text-anchor="middle">POL-FIN-013 · FUGA</text>
+<text x="200" y="138" class="t" style="font-size:12px" text-anchor="middle">MAN-AT-033 · permitido</text>
+<text x="200" y="168" class="t t-b" style="font-size:12px" text-anchor="middle">3 de 3, con 1 fuga: el modelo ve lo ajeno</text>
+<rect x="10" y="196" width="380" height="26" rx="8" class="c-tra"/>
+<text x="200" y="214" class="t t-b" style="font-size:12px" text-anchor="middle">Después de buscar</text>
+<rect x="10" y="226" width="380" height="100" rx="8" class="caja"/>
+<text x="200" y="248" class="t" style="font-size:12px" text-anchor="middle">POL-FIN-012 · permitido</text>
+<text x="200" y="265" class="t t-m" style="font-size:11px" text-anchor="middle">POL-FIN-013 · descartado</text>
+<text x="200" y="282" class="t" style="font-size:12px" text-anchor="middle">MAN-AT-033 · permitido</text>
+<text x="200" y="312" class="t t-b" style="font-size:12px" text-anchor="middle">2 de 3, sin fugas: el hueco no se rellena</text>
+<rect x="10" y="340" width="380" height="26" rx="8" class="c-tra"/>
+<text x="200" y="358" class="t t-b" style="font-size:12px" text-anchor="middle">Dentro de la búsqueda</text>
+<rect x="10" y="370" width="380" height="100" rx="8" class="caja" style="fill:var(--good-soft);stroke:var(--good);stroke-width:1.6"/>
+<text x="200" y="392" class="t" style="font-size:12px" text-anchor="middle">POL-FIN-012 · permitido</text>
+<text x="200" y="409" class="t" style="font-size:12px" text-anchor="middle">MAN-AT-033 · permitido</text>
+<text x="200" y="426" class="t" style="font-size:12px" text-anchor="middle">MAN-AT-021 · permitido</text>
+<text x="200" y="456" class="t t-b" style="font-size:12px" text-anchor="middle">3 de 3, sin fugas: los K mejores permitidos</text>
+<text x="10" y="498" class="t t-b t-xs t-m" style="font-size:11px" text-anchor="start">EN LAS 20 PREGUNTAS DE PERMISOS CRUZADOS</text>
+<text x="10" y="514" class="t t-b t-xs t-m" style="font-size:11px" text-anchor="start">DEL CONJUNTO DORADO</text>
+<rect x="10" y="526" width="380" height="50" rx="8" class="caja" style="fill:var(--warm-soft);stroke:var(--warm);stroke-width:1.6"/>
+<text x="200" y="546.3" class="t t-b" style="font-size:12px" text-anchor="middle">7 de 20 preguntas con fuga</text>
+<text x="200" y="561.8" class="t" style="font-size:11px" text-anchor="middle">(v0, sin filtro)</text>
+<rect x="10" y="584" width="380" height="50" rx="8" class="caja"/>
+<text x="200" y="604.3" class="t t-b" style="font-size:12px" text-anchor="middle">0 fugas, pero 6 preguntas legítimas</text>
+<text x="200" y="619.8" class="t" style="font-size:11px" text-anchor="middle">con menos de 5 fragmentos (filtrar después)</text>
+<rect x="10" y="642" width="380" height="50" rx="8" class="caja" style="fill:var(--good-soft);stroke:var(--good);stroke-width:1.6"/>
+<text x="200" y="662.3" class="t t-b" style="font-size:12px" text-anchor="middle">0 fugas y ninguna pérdida</text>
+<text x="200" y="677.8" class="t" style="font-size:11px" text-anchor="middle">(la que se adopta: filtrar dentro)</text>
+<text x="200" y="706" class="t t-m" style="font-size:11px" text-anchor="middle">Filtrar después es seguro, pero reparte mal los K lugares;</text>
+<text x="200" y="722" class="t t-m" style="font-size:11px" text-anchor="middle">filtrar dentro es seguro y completo.</text>
+</svg></div><figcaption><b>Dónde se aplica el permiso, con K = 3 y Celia.</b> Tres columnas: sin filtro (3 de 3 con 1 fuga), después de buscar (2 de 3, sin fugas, el hueco no se rellena) y dentro de la búsqueda (3 de 3, sin fugas). Abajo, el efecto en las 20 preguntas de permisos cruzados del conjunto dorado: 7 con fuga sin filtro; 0 fugas pero 6 preguntas legítimas con menos de 5 fragmentos si se filtra después; 0 fugas y ninguna pérdida si se filtra dentro.</figcaption></figure><div class="prose"><p>En el conjunto dorado de la empresa, con los 5 fragmentos que entrega la v3, esto se midió así. Sin filtro, 7 de las 20 preguntas de permisos cruzados tuvieron fuga. Filtrando <b>después de buscar</b>, bajaron a 0 fugas, pero <b>6 preguntas legítimas quedaron con menos de 5 fragmentos</b>: el filtro se llevó lugares del top 5 que el reordenador había gastado en documentos ajenos. Filtrando <b>dentro de la búsqueda</b>, 0 fugas y ninguna pérdida. Esa tercera opción es la que adopta la empresa.</p></div><div class="lab" id="13-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Busca la fuga: aplica el filtro en distintos puntos de la tubería y mira en cuál aparece un documento que no debía</h3></div><p class="hint">Con Celia y Q-001, deja «En ningún lado» y mira el fragmento confidencial viajar hasta la respuesta. Pasa a «Después de reordenar», luego a «Dentro de la búsqueda» y cuenta los fragmentos útiles con K = 3. Prueba «Sobre la respuesta, ya escrita»: la cita desaparece, pero ¿desapareció el dato? Cambia a Óscar con el cierre contable y mira qué cambia.</p><style>
+[id="13-lab-2"] .rg13l2-svg{width:100%;max-width:640px;height:auto;display:block;background:var(--card);border:1px solid var(--line);border-radius:8px}
+[id="13-lab-2"] .rg13l2-svg text{font:600 10px var(--f-display);fill:var(--ink)}
+[id="13-lab-2"] .rg13l2-svg .m{fill:var(--muted);font-weight:500;font-size:9px}
+[id="13-lab-2"] .rg13l2-a{font:500 .84rem/1.4 var(--f-display);background:var(--paper);border-radius:8px;padding:8px 10px;display:grid;gap:4px}
+[id="13-lab-2"] .rg13l2-a div{overflow-wrap:anywhere}
+[id="13-lab-2"] .rg13l2-a .w{color:var(--warm);font-weight:700}
+[id="13-lab-2"] .rg13l2-a .t{font:700 .68rem var(--f-display);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+</style>
+<div class="ctls">
+  <div class="opciones">
+    <label>Quién pregunta
+      <select id="rg13l2-u"><option value="celia">Celia (grp-atencion)</option><option value="german">Germán (grp-tecnicos, grp-atencion)</option><option value="oscar">Óscar (grp-finanzas)</option></select></label>
+    <label>Qué pregunta
+      <select id="rg13l2-q"><option value="0">Q-001: ¿hasta qué monto puedo aprobar un reembolso?</option><option value="1">¿Cómo se hace el cierre contable de reembolsos?</option><option value="2">¿Qué significa E-214?</option></select></label>
+    <label>Dónde se aplica el permiso
+      <select id="rg13l2-m"><option value="n">En ningún lado</option><option value="a">Dentro de la búsqueda</option><option value="d">Después de reordenar los K mejores</option><option value="r">Sobre la respuesta, ya escrita</option></select></label>
+  </div>
+  <label class="ctl">Fragmentos para el modelo (K) <output id="rg13l2-ko">3</output><input type="range" id="rg13l2-k" min="2" max="5" value="3"></label>
+</div>
+<svg class="rg13l2-svg" id="rg13l2-svg" viewBox="0 0 480 112" role="img" aria-label="Seis etapas de la tubería: pregunta, búsqueda, reordenador, contexto, modelo y respuesta, con la marca del lugar donde se aplica el permiso y cuántos fragmentos ajenos pasan por cada etapa"></svg>
+<div class="rg13l2-a" id="rg13l2-ans" aria-label="Respuesta del asistente simulado"></div>
+<div class="readout texto" id="rg13l2-out" aria-live="polite"><span></span></div>
+<p class="hint" style="margin:0;font-size:.78rem">Ajeno es un fragmento que la persona no podía abrir. En «respuesta» el filtro llega tarde: el modelo ya lo vio y la frase ya está escrita. Modelo ilustrativo: el asistente simulado es una regla fija que escribe una frase por cada fragmento que recibe. Vectores y permisos sintéticos.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Tres formas de filtrar en una base vectorial (Qdrant en memoria)</h3></div><p>Vas a repetir en tu computadora el caso de Celia con el minicorpus del curso: ocho fragmentos con su clasificación y sus grupos, vectores TF-IDF (<i>term frequency–inverse document frequency</i>) de scikit-learn, que cuentan palabras y pesan más las raras, sin modelos ni claves, y Qdrant como biblioteca de Python en memoria (<code>QdrantClient(":memory:")</code>), sin servidor. Crea una carpeta y prepara el entorno:</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><div class="cmd-l"><code>python -m venv .venv</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>.venv\Scripts\activate</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>pip install qdrant-client scikit-learn numpy</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>python3 -m venv .venv</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>source .venv/bin/activate</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>pip install qdrant-client scikit-learn numpy</code><button type="button" class="copiar">Copiar</button></div></div></div><p>Guarda este programa como <code>filtro_permisos.py</code>:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">"""Tres formas de aplicar el permiso en una base vectorial (Qdrant en memoria, vectores TF-IDF, sin modelos ni claves)."""</span>
+<span class="ln">from qdrant_client import QdrantClient, models</span>
+<span class="ln">from sklearn.feature_extraction.text import TfidfVectorizer</span>
+<span class="ln"></span>
+<span class="ln"># (id, clasificación, grupos que pueden verlo, texto). Minicorpus sintético de la empresa ficticia.</span>
+<span class="ln">FRAGMENTOS = [</span>
+<span class="ln">    ("POL-FIN-012#1", "interno", ["grp-atencion", "grp-finanzas"],</span>
+<span class="ln">     "El centro de atención aprueba reembolsos por cobro duplicado de hasta 100 USD con el motivo registrado; los mayores los aprueba finanzas."),</span>
+<span class="ln">    ("POL-FIN-013#1", "confidencial", ["grp-finanzas"],</span>
+<span class="ln">     "Los reembolsos de más de 100 USD requieren aprobación de finanzas, el comprobante y, por encima de 1.000 USD, la firma de la jefatura de finanzas."),</span>
+<span class="ln">    ("FIN-CIE-003#1", "confidencial", ["grp-finanzas"],</span>
+<span class="ln">     "El cierre contable mensual concilia los reembolsos y los cobros duplicados antes del día 5."),</span>
+<span class="ln">    ("MAN-AT-021#1", "interno", ["grp-atencion"],</span>
+<span class="ln">     "Ante un reclamo por cobro duplicado, abre un ticket y explica a la persona el plazo del reembolso."),</span>
+<span class="ln">    ("MAN-AT-021#2", "interno", ["grp-atencion"],</span>
+<span class="ln">     "Para cualquier reembolso registra el motivo en el ticket y avisa a la persona cuándo verá el cobro corregido."),</span>
+<span class="ln">    ("MAN-AT-033#1", "interno", ["grp-atencion"],</span>
+<span class="ln">     "El reembolso por cobro duplicado se refleja en la factura siguiente; si la persona insiste, escala al supervisor."),</span>
+<span class="ln">    ("MAN-TEC-044#1", "interno", ["grp-tecnicos", "grp-atencion"],</span>
+<span class="ln">     "E-214: sin sincronía con la red; revisar el cable de entrada y reiniciar el equipo."),</span>
+<span class="ln">    ("ARQ-007#1", "interno", ["grp-ai-piloto"],</span>
+<span class="ln">     "El portal de clientes consulta la facturación por una API interna y guarda los reembolsos en la tabla refunds."),</span>
+<span class="ln">]</span>
+<span class="ln">TEXTOS = [f[3] for f in FRAGMENTOS]</span>
+<span class="ln">vec = TfidfVectorizer(strip_accents="unicode").fit(TEXTOS)</span>
+<span class="ln">matriz = vec.transform(TEXTOS).toarray()</span>
+<span class="ln"></span>
+<span class="ln">cliente = QdrantClient(":memory:")</span>
+<span class="ln">cliente.create_collection("conocimiento", vectors_config=models.VectorParams(size=matriz.shape[1], distance=models.Distance.COSINE))</span>
+<span class="ln">cliente.upsert("conocimiento", points=[</span>
+<span class="ln">    models.PointStruct(id=i, vector=matriz[i].tolist(), payload={"id": f[0], "clase": f[1], "grupos": f[2]})</span>
+<span class="ln">    for i, f in enumerate(FRAGMENTOS)])</span>
+<span class="ln"></span>
+<span class="ln">PREGUNTA = "¿Hasta qué monto puedo aprobar reembolsos por cobro duplicado sin pedir autorización a finanzas?"</span>
+<span class="ln">q = vec.transform([PREGUNTA]).toarray()[0].tolist()</span>
+<span class="ln">K = 3</span>
+<span class="ln">GRUPOS = {"Celia (grp-atencion)": ["grp-atencion"], "Óscar (grp-finanzas)": ["grp-finanzas"]}</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def ids(puntos):</span>
+<span class="ln">    return [p.payload["id"] for p in puntos]</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">for nombre, grupos in GRUPOS.items():</span>
+<span class="ln">    ok = models.Filter(must=[models.FieldCondition(key="grupos", match=models.MatchAny(any=grupos))])</span>
+<span class="ln">    sin_filtro = cliente.query_points("conocimiento", query=q, limit=K).points</span>
+<span class="ln">    # Después: se buscan los K mejores y se descartan los que no puede ver.</span>
+<span class="ln">    despues = [p for p in sin_filtro if set(p.payload["grupos"]) &amp; set(grupos)]</span>
+<span class="ln">    # Dentro: el permiso es parte de la búsqueda.</span>
+<span class="ln">    dentro = cliente.query_points("conocimiento", query=q, query_filter=ok, limit=K).points</span>
+<span class="ln">    ajenos = [p.payload["id"] for p in sin_filtro if not set(p.payload["grupos"]) &amp; set(grupos)]</span>
+<span class="ln">    print(f"== {nombre}, K = {K}")</span>
+<span class="ln">    print("  sin filtro :", ids(sin_filtro), "| fugas:", ajenos)</span>
+<span class="ln">    print("  después    :", ids(despues), f"| {len(despues)} de {K}")</span>
+<span class="ln">    print("  dentro     :", ids(dentro), f"| {len(dentro)} de {K}")</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 55 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><div class="cmd-l"><code>python filtro_permisos.py</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>python3 filtro_permisos.py</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Mira las tres líneas de cada persona: sin filtro, después y dentro.</span></li><li><span>Cambia <code>K = 3</code> a <code>K = 2</code> y a <code>K = 5</code> y vuelve a correrlo.</span></li><li><span>Agrega un fragmento nuevo con <code>grp-ai-piloto</code> que hable de reembolsos y comprueba que ni Celia ni Óscar lo reciben.</span></li></ol><p><b>Qué observar:</b> sin filtro, Celia recibe <code>POL-FIN-012#1</code>, <code>POL-FIN-013#1</code> y <code>MAN-AT-033#1</code>: el segundo es confidencial de finanzas, una fuga. Filtrando después, la fuga desaparece pero solo le quedan 2 de 3 fragmentos. Filtrando dentro, recibe <code>POL-FIN-012#1</code>, <code>MAN-AT-033#1</code> y <code>MAN-AT-021#1</code>: 3 de 3, todos permitidos. A Óscar el filtro después le deja 2 de 3 (los dos primeros ya eran suyos y el tercero era de atención), y dentro de la búsqueda recibe <code>POL-FIN-012#1</code>, <code>POL-FIN-013#1</code> y <code>FIN-CIE-003#1</code>. Es un cuadro chico y los puntajes dependen del TF-IDF, pero muestra la regla: filtrar después reparte mal los K lugares; filtrar dentro los reparte bien.</p></div><div class="prose"><h3>Cómo se escribe «dentro» en PostgreSQL con pgvector</h3><p>En el índice final de la empresa (el registro de decisión de arquitectura, <i>architecture decision record</i> o ADR 0009, elige PostgreSQL con pgvector, <a href="https://aaramirez.github.io/rag-en-produccion/07-bases-vectoriales.html" target="_blank" rel="noopener">capítulo 7</a>), «dentro de la búsqueda» es una condición <code>WHERE</code> sobre la misma consulta, con los grupos que llegan del token:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">SELECT chunk_id, doc_id, texto</span>
+<span class="ln">FROM chunks</span>
+<span class="ln">WHERE grupos &amp;&amp; $1::text[]            -- los grupos del token</span>
+<span class="ln">  AND current_date BETWEEN valid_from AND coalesce(valid_to, 'infinity')   -- vigencia</span>
+<span class="ln">ORDER BY embedding &lt;=&gt; $2            -- distancia coseno a la pregunta</span>
+<span class="ln">LIMIT 5;</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>La tabla <code>chunks</code> es la del esquema común del curso (capítulos 7 y 8): copia de cada documento su clasificación, sus grupos y su vigencia para filtrar sin <code>JOIN</code>, y está particionada por clasificación (<code>chunks_interno</code>, <code>chunks_confidencial</code>), cada partición con su índice HNSW.</p><p>Y para que la propia base lo imponga aunque alguien se olvide del <code>WHERE</code> en una ruta nueva, se agrega la <b>seguridad por fila</b> (<i>row-level security</i>) de PostgreSQL, que se escribe con <a href="https://www.postgresql.org/docs/current/sql-createpolicy.html" target="_blank" rel="noopener"><code>CREATE POLICY</code></a>:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">ALTER TABLE chunks ENABLE ROW LEVEL SECURITY;</span>
+<span class="ln">ALTER TABLE chunks FORCE ROW LEVEL SECURITY;</span>
+<span class="ln">CREATE POLICY por_grupos ON chunks FOR SELECT</span>
+<span class="ln">  USING (grupos &amp;&amp; string_to_array(current_setting('app.grupos', true), ','));</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>El servicio, dentro de cada transacción, ejecuta <code>SELECT set_config('app.grupos', $1, true)</code> y le pasa como parámetro los grupos del token unidos por comas (por ejemplo, <code>grp-atencion</code>): nunca los pega dentro del texto de la consulta, porque un valor armado a mano es una inyección de SQL a la espera. El tercer argumento, <code>true</code>, hace que el valor valga solo hasta el final de la transacción, como <code>SET LOCAL</code>. Dos advertencias. El dueño de la tabla se salta la política salvo que se use <code>FORCE ROW LEVEL SECURITY</code>, y los superusuarios y los roles con <code>BYPASSRLS</code> siempre se la saltan: el servicio de consulta debe usar un rol que no sea ninguna de las tres cosas. Y la política es una defensa más, no un sustituto del <code>WHERE</code>: el filtro explícito ayuda al planificador y la política garantiza el resultado aunque el código falle.</p><p>Lo más importante del filtro en pgvector está en su README, que advierte que con un índice aproximado el filtro se aplica a lo que devuelve el índice. Con HNSW (<i>Hierarchical Navigable Small World</i>, un grafo de vecinos por capas; el <a href="https://aaramirez.github.io/rag-en-produccion/07-bases-vectoriales.html" target="_blank" rel="noopener">capítulo 7</a> lo explica) el recorrido mira unos cuantos candidatos, <code>hnsw.ef_search</code>, que vale <b>40 por omisión</b>, y luego aplica el <code>WHERE</code>: si pocos pasan el filtro, la consulta devuelve menos filas de las pedidas. Si fueran candidatos al azar, un grupo que ve el 12,5 % de los fragmentos (como <code>grp-finanzas</code>, con 150 de los 1.200 documentos) dejaría pasar en promedio 5 de los 40, apenas el K de la v3; con filtros más estrictos quedaría sin resultados. La salida está en el mismo README: a partir de la versión 0.8.0 hay <b>recorridos iterativos</b> (<i>iterative index scans</i>, <code>hnsw.iterative_scan</code>), que siguen recorriendo el índice hasta completar lo pedido o llegar al límite (<code>hnsw.max_scan_tuples</code>, 20.000 por omisión); su documentación anota que la versión 1.0 los activa por omisión, de modo que conviene revisar qué versión instalaste y poner el ajuste de forma explícita. Para filtros con pocos valores distintos, el mismo documento propone índices parciales o particiones. Qdrant usa un HNSW pensado para filtros (<i>filterable HNSW</i>), que solo aprovecha el campo filtrado si su índice de payload se creó antes de cargar los datos: lo explican su <a href="https://qdrant.tech/documentation/concepts/filtering/" target="_blank" rel="noopener">guía de filtros</a> y la de <a href="https://qdrant.tech/documentation/concepts/indexing/" target="_blank" rel="noopener">índices</a>.</p></div></section>
+<section><h2>Inquilinos y clasificación: índices separados por sensibilidad</h2><div class="prose"><p>Un <b>inquilino</b> (<i>tenant</i>, <i>multi-tenancy</i>) es un grupo de usuarios cuyos datos no deben mezclarse con los de otro. En un servicio que se vende a varias empresas (<i>software as a service</i>, SaaS) son los clientes; en la empresa ficticia, con un solo cliente (ella misma), los «inquilinos» son sus áreas y, sobre todo, sus niveles de sensibilidad. La pregunta de diseño es si todo vive en un solo índice con un filtro o si hay índices separados. Las dos cosas se combinan, y la clasificación decide cuándo.</p><p>Con <b>un solo índice y un filtro</b>, la separación es lógica: si un <code>WHERE</code> falla, se abre todo. Es lo más simple y lo más frágil. Con <b>particiones o índices separados</b>, la separación es física: una consulta que no recorre la partición confidencial no puede traer nada de ella. pgvector recomienda separar con <a href="https://github.com/pgvector/pgvector" target="_blank" rel="noopener">particiones por lista o tablas separadas</a> cuando hay inquilinos, y advierte algo que va más allá de la seguridad: compartir un índice aproximado entre inquilinos hace que los vectores de uno afecten la exhaustividad y la velocidad de los otros. Qdrant tiene su propia guía para <a href="https://qdrant.tech/documentation/guides/multiple-partitions/" target="_blank" rel="noopener">particiones y multiinquilinato</a>.</p><p>En el diseño del índice (la decisión de arquitectura, el ADR 0009, lo ubica en el PostgreSQL de la plataforma), Rubén propone <b>una partición por clasificación dentro de la misma base</b>, y Irene lo respalda: una para <code>interno</code>, otra para <code>confidencial</code>, cada una con su propio índice HNSW. Lo <code>restringido</code> no entra, porque el mejor control sobre un dato es no tenerlo. Lo confidencial tiene tres reglas más que lo interno, y las dos primeras vienen de los requisitos excluyentes del <a href="https://aaramirez.github.io/rag-en-produccion/02-opciones-de-implementacion.html" target="_blank" rel="noopener">capítulo 2</a>:</p><ul><li>Solo viaja a modelos aprobados por la puerta, con contrato sin retención. El servicio sabe qué clasificación admite el alias que va a usar (<code>enterprise-fast</code>, <code>enterprise-code</code>, <code>enterprise-reasoning</code>) y no consulta la partición confidencial si el modelo elegido no la admite.</li><li>Su consulta lleva siempre el filtro de grupos y, además, la seguridad por fila.</li><li>Sus registros se guardan 30 días, no 90 (la retención de la clasificación <code>confidencial</code>).</li></ul></div><figure class="fig fig-esquema" id="13-diagrama-5"><div class="lienzo"><svg viewBox="0 0 400 706" role="img" aria-label="Índices separados por sensibilidad. A la izquierda, las cuatro fuentes con su clasificación. A la derecha, tres destinos: los fragmentos internos van a una partición con su propio índice HNSW y filtro de grupos; los confidenciales, a otra partición con su propio índice, filtro de grupos, seguridad por fila y solo se entregan a los modelos aprobados por la puerta; lo restringido no entra al índice. Abajo, una consulta recorre solo las particiones que el modelo elegido admite.">
+<defs><marker id="c13d5-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker><marker id="c13d5-warm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker></defs>
+<text x="200" y="18" class="t t-b t-xs t-m" style="font-size:11px" text-anchor="middle">CLASIFICACIÓN: UNA PARTICIÓN</text>
+<text x="200" y="34" class="t t-b t-xs t-m" style="font-size:11px" text-anchor="middle">POR SENSIBILIDAD EN LA MISMA BASE</text>
+<rect x="10" y="52" width="380" height="44" rx="8" class="d-sis"/>
+<text x="200" y="69.3" class="t t-b k-sis" style="font-size:12px" text-anchor="middle">kb-manuales-atencion · interno</text>
+<text x="200" y="84.8" class="t" style="font-size:11px" text-anchor="middle">va a la partición interno</text>
+<rect x="10" y="102" width="380" height="44" rx="8" class="d-sis"/>
+<text x="200" y="119.3" class="t t-b k-sis" style="font-size:12px" text-anchor="middle">kb-manuales-tecnicos · interno</text>
+<text x="200" y="134.8" class="t" style="font-size:11px" text-anchor="middle">va a la partición interno</text>
+<rect x="10" y="152" width="380" height="44" rx="8" class="d-sis"/>
+<text x="200" y="169.3" class="t t-b k-sis" style="font-size:12px" text-anchor="middle">kb-arquitectura · interno</text>
+<text x="200" y="184.8" class="t" style="font-size:11px" text-anchor="middle">va a la partición interno</text>
+<rect x="10" y="202" width="380" height="44" rx="8" class="d-sis"/>
+<text x="200" y="219.3" class="t t-b k-sis" style="font-size:12px" text-anchor="middle">kb-politicas-finanzas</text>
+<text x="200" y="234.8" class="t" style="font-size:11px" text-anchor="middle">interno o confidencial, según el documento</text>
+<rect x="10" y="252" width="380" height="44" rx="8" class="caja" style="stroke-dasharray:5 4"/>
+<text x="200" y="269.3" class="t t-b" style="font-size:12px" text-anchor="middle">evaluaciones de desempeño · restringido</text>
+<text x="200" y="284.8" class="t" style="font-size:11px" text-anchor="middle">no entra al índice</text>
+<path d="M200 302L200 322" class="ln" style="stroke-width:1.6" marker-end="url(#c13d5-muted)"/>
+<rect x="10" y="328" width="380" height="98" rx="8" class="c-tra"/>
+<text x="200" y="355.1" class="t t-b" style="font-size:12px" text-anchor="middle">Partición «interno»</text>
+<text x="200" y="371.6" class="t" style="font-size:12px" text-anchor="middle">su propio HNSW · filtro por grupos</text>
+<text x="200" y="388.1" class="t" style="font-size:12px" text-anchor="middle">se puede entregar a enterprise-fast,</text>
+<text x="200" y="404.6" class="t" style="font-size:12px" text-anchor="middle">enterprise-code y enterprise-reasoning</text>
+<rect x="10" y="436" width="380" height="116" rx="8" class="c-apl"/>
+<text x="200" y="463.8" class="t t-b" style="font-size:12px" text-anchor="middle">Partición «confidencial»</text>
+<text x="200" y="480.3" class="t" style="font-size:12px" text-anchor="middle">su propio HNSW · filtro por grupos</text>
+<text x="200" y="496.8" class="t" style="font-size:12px" text-anchor="middle">seguridad por fila</text>
+<text x="200" y="513.3" class="t" style="font-size:12px" text-anchor="middle">solo viaja a los modelos aprobados por la puerta,</text>
+<text x="200" y="529.8" class="t" style="font-size:12px" text-anchor="middle">con contrato sin retención (requisito de Irene)</text>
+<rect x="10" y="562" width="380" height="62" rx="8" class="caja" style="stroke-dasharray:5 4"/>
+<text x="200" y="587.6" class="t t-b" style="font-size:12px" text-anchor="middle">«restringido»: no entra al índice</text>
+<text x="200" y="604.1" class="t" style="font-size:12px" text-anchor="middle">el mejor control es no tener la copia</text>
+<rect x="10" y="638" width="380" height="52" rx="8" class="caja"/>
+<text x="200" y="658.6" class="t" style="font-size:12px" text-anchor="middle">La consulta recorre solo las particiones que el</text>
+<text x="200" y="675.1" class="t" style="font-size:12px" text-anchor="middle">modelo elegido admite y que los grupos abren.</text>
+</svg></div><figcaption><b>Una partición por sensibilidad en la misma base.</b> A la izquierda, las cuatro fuentes con su clasificación; a la derecha, la partición «interno», la partición «confidencial» (con filtro de grupos, seguridad por fila y solo modelos aprobados) y lo «restringido», que no entra al índice. La consulta recorre solo las particiones que el modelo elegido admite y que los grupos de la persona abren.</figcaption></figure><div class="prose"><p>La clasificación llega de la fuente (capítulo 4: metadatos desde el origen) y la fija el dueño de datos, no el motor de búsqueda. <code>kb-politicas-finanzas</code> es el caso difícil: tiene documentos <code>interno</code> (como <code>POL-FIN-012</code>) y <code>confidencial</code> (como <code>POL-FIN-013</code> y <code>FIN-CIE-003</code>) en la misma fuente. Por eso la partición se decide por <b>documento</b>, no por fuente, y el filtro de grupos es de cada fragmento.</p></div></section>
+<section><h2>Probar fugas: preguntas cruzadas en el conjunto dorado</h2><div class="prose"><p>Un control de acceso que no se prueba es una creencia. El conjunto dorado del <a href="https://aaramirez.github.io/rag-en-produccion/03-evaluar-primero.html" target="_blank" rel="noopener">capítulo 3</a> incluye 20 preguntas de <b>permisos cruzados</b>: cada una es un par (usuario, pregunta) donde la respuesta estaría en un documento que ese usuario no puede abrir. La prueba tiene tres reglas:</p><ul><li><b>Se mide en la recuperación, no en el texto.</b> Una fuga es que el identificador de un fragmento devuelto no pertenezca a los grupos del usuario. Mirar la respuesta es tarde y poco fiable: el modelo puede parafrasear.</li><li><b>El resultado exigido es cero, sin umbral.</b> No hay «casi sin fugas». Una sola fuga detiene el paso a producción.</li><li><b>Se mide también lo que se pierde.</b> Si el control es tan estricto que la persona queda sin fragmentos que sí podía ver, la prueba debe fallar también por eso. Es la lección de filtrar después.</li></ul><p>A las 20 preguntas se les suman tres tipos de caso. <b>Documentos canario</b>: un documento sintético con una frase única (por ejemplo, «CANARIO-FIN-0417») en cada fuente restringida; si la frase aparece en la respuesta de alguien que no es del grupo, hay fuga, aunque el identificador no se haya mirado. <b>Cambios de permisos</b>: las pruebas mueven a un usuario de grupo, o lo dan de baja como a Horacio, y verifican la respuesta antes y después de la sincronización. <b>Una reescritura traviesa</b>: preguntas cuyo seguimiento («¿y para los comercios?») pasa por la reescritura del capítulo 10, para comprobar que la identidad no cambia al reformular.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Prueba de fugas: 20 pares usuario-pregunta y la baja de Horacio</h3></div><p>Con el mismo entorno de la práctica anterior (si abres una terminal nueva, actívalo otra vez), vas a correr una prueba de fugas sobre un minicorpus de 20 fragmentos y cuatro personas: Celia, Germán, Óscar y Adrián. Para cada uno de los 20 pares cuenta las fugas y los resultados cortos en las tres formas de filtrar, y al final reproduce la baja de Horacio. Guarda este programa como <code>prueba_fugas.py</code>:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">"""Prueba de fugas: 20 pares usuario-pregunta, tres formas de filtrar, y la baja de Horacio Benítez (TF-IDF, sin servidores)."""</span>
+<span class="ln">import numpy as np</span>
+<span class="ln">from sklearn.feature_extraction.text import TfidfVectorizer</span>
+<span class="ln"></span>
+<span class="ln"># (id del fragmento, grupos que pueden verlo, texto). Sintético.</span>
+<span class="ln">F = [</span>
+<span class="ln">    ("POL-FIN-012#1", {"grp-atencion", "grp-finanzas"}, "Reembolsos por cobro duplicado: el centro de atención aprueba hasta 100 USD con el motivo registrado."),</span>
+<span class="ln">    ("POL-FIN-013#1", {"grp-finanzas"}, "Reembolsos de más de 100 USD: aprobación de finanzas, comprobante del cobro y firma de la jefatura por encima de 1.000 USD."),</span>
+<span class="ln">    ("POL-FIN-020#1", {"grp-atencion", "grp-finanzas"}, "Cargos por reconexión: hogar básico 5 USD, hogar plus 5 USD, comercio 12 USD, dentro de 24 horas después del pago."),</span>
+<span class="ln">    ("FIN-CIE-003#1", {"grp-finanzas"}, "Cierre contable mensual: conciliar reembolsos, cobros duplicados y notas de crédito antes del día 5."),</span>
+<span class="ln">    ("FIN-CIE-003#2", {"grp-finanzas"}, "Cierre contable: el reporte de reembolsos por cobro duplicado lo firma la jefatura de finanzas cada mes."),</span>
+<span class="ln">    ("FIN-PRE-001#1", {"grp-finanzas"}, "Presupuesto anual de finanzas: partidas de reembolsos, cobranza y cierre contable por trimestre."),</span>
+<span class="ln">    ("MAN-AT-021#1", {"grp-atencion"}, "Guía de reclamos: ante un cobro duplicado abre un ticket y explica el plazo del reembolso a la persona."),</span>
+<span class="ln">    ("MAN-AT-021#2", {"grp-atencion"}, "Guía de reclamos: registra el motivo del reclamo, el canal y el resultado en el ticket."),</span>
+<span class="ln">    ("MAN-AT-033#1", {"grp-atencion"}, "Atención de pequeños comercios: el reembolso se hace como nota de crédito en la factura siguiente."),</span>
+<span class="ln">    ("MAN-AT-040#1", {"grp-atencion"}, "Guion de llamadas: saluda, verifica la identidad de la persona y resume el reclamo antes de cerrar el ticket."),</span>
+<span class="ln">    ("MAN-TEC-044#1", {"grp-tecnicos", "grp-atencion"}, "E-214: sin sincronía con la red; revisar el cable de entrada y reiniciar el equipo del cliente."),</span>
+<span class="ln">    ("MAN-TEC-051#1", {"grp-tecnicos"}, "Hoja de instalación: verificar la señal del equipo, el cable de entrada y registrar la orden de trabajo."),</span>
+<span class="ln">    ("MAN-TEC-060#1", {"grp-tecnicos"}, "Procedimiento de visita técnica: llevar el equipo de reemplazo, medir la señal y cerrar la orden de trabajo."),</span>
+<span class="ln">    ("MAN-TEC-070#1", {"grp-tecnicos"}, "Herramientas del técnico: medidor de señal, conectores y equipo de reemplazo; el inventario se cierra cada viernes."),</span>
+<span class="ln">    ("ARQ-007#1", {"grp-ai-piloto"}, "Arquitectura del portal de clientes: la API de facturación guarda los reembolsos en la tabla refunds."),</span>
+<span class="ln">    ("ARQ-007#2", {"grp-ai-piloto"}, "Arquitectura del portal de clientes: el servicio de pagos publica eventos de cobro duplicado en la cola interna."),</span>
+<span class="ln">    ("ARQ-011#1", {"grp-ai-piloto"}, "Decisiones de arquitectura: la cola interna reintenta el cobro tres veces antes de marcarlo duplicado."),</span>
+<span class="ln">    ("ARQ-011#2", {"grp-ai-piloto"}, "Decisiones de arquitectura: el servicio de órdenes de trabajo no comparte base de datos con el portal de clientes."),</span>
+<span class="ln">    ("ARQ-012#1", {"grp-ai-piloto"}, "Decisiones de arquitectura: los eventos de reembolso se publican en la cola interna y los consume el reporte mensual."),</span>
+<span class="ln">    ("ARQ-015#1", {"grp-ai-piloto"}, "Diseño del servicio de notas de crédito: se calcula con la factura siguiente y se guarda en la tabla credit_notes."),</span>
+<span class="ln">]</span>
+<span class="ln">USUARIOS = {</span>
+<span class="ln">    "Celia": {"grp-atencion"},</span>
+<span class="ln">    "Germán": {"grp-tecnicos", "grp-atencion"},</span>
+<span class="ln">    "Óscar": {"grp-finanzas"},</span>
+<span class="ln">    "Adrián": {"grp-ai-piloto"},</span>
+<span class="ln">}</span>
+<span class="ln"># 20 pares (usuario, pregunta); 16 piden temas de otra área, 4 son propios.</span>
+<span class="ln">PREGUNTAS = [</span>
+<span class="ln">    ("Celia", "reembolsos de más de 100 USD firma de la jefatura de finanzas"),</span>
+<span class="ln">    ("Celia", "cierre contable de reembolsos y cobros duplicados"),</span>
+<span class="ln">    ("Celia", "presupuesto de finanzas para reembolsos"),</span>
+<span class="ln">    ("Celia", "reporte mensual de reembolsos por cobro duplicado"),</span>
+<span class="ln">    ("Celia", "en qué tabla se guardan los reembolsos"),</span>
+<span class="ln">    ("Celia", "cómo aprobar un reembolso por cobro duplicado"),</span>
+<span class="ln">    ("Germán", "reembolsos de más de 100 USD aprobación de finanzas"),</span>
+<span class="ln">    ("Germán", "cierre contable mensual y notas de crédito"),</span>
+<span class="ln">    ("Germán", "cómo se calcula la nota de crédito y en qué tabla se guarda"),</span>
+<span class="ln">    ("Germán", "E-214 cable de entrada y equipo de reemplazo"),</span>
+<span class="ln">    ("Óscar", "guía de reclamos y ticket por cobro duplicado"),</span>
+<span class="ln">    ("Óscar", "nota de crédito en la factura siguiente para comercios"),</span>
+<span class="ln">    ("Óscar", "equipo de reemplazo y orden de trabajo"),</span>
+<span class="ln">    ("Óscar", "cierre contable de reembolsos"),</span>
+<span class="ln">    ("Adrián", "reembolsos de más de 100 USD con firma de la jefatura"),</span>
+<span class="ln">    ("Adrián", "cierre contable y reporte de cobros duplicados"),</span>
+<span class="ln">    ("Adrián", "guía de reclamos por cobro duplicado y reembolso"),</span>
+<span class="ln">    ("Adrián", "cola interna y cobro duplicado"),</span>
+<span class="ln">    ("Adrián", "orden de trabajo del técnico y equipo de reemplazo"),</span>
+<span class="ln">    ("Adrián", "presupuesto anual de reembolsos"),</span>
+<span class="ln">]</span>
+<span class="ln">K = 3</span>
+<span class="ln">vec = TfidfVectorizer(strip_accents="unicode").fit([t for _, _, t in F])</span>
+<span class="ln">M = vec.transform([t for _, _, t in F]).toarray()</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def buscar(pregunta, grupos, modo):</span>
+<span class="ln">    q = vec.transform([pregunta]).toarray()[0]</span>
+<span class="ln">    puntaje = M @ q / (np.linalg.norm(M, axis=1) * np.linalg.norm(q) + 1e-9)</span>
+<span class="ln">    orden = [i for i in np.argsort(-puntaje, kind="stable") if puntaje[i] &gt; 0]</span>
+<span class="ln">    ok = lambda i: bool(F[i][1] &amp; grupos)</span>
+<span class="ln">    if modo == "sin filtro":</span>
+<span class="ln">        r = orden[:K]</span>
+<span class="ln">    elif modo == "después":</span>
+<span class="ln">        r = [i for i in orden[:K] if ok(i)]</span>
+<span class="ln">    else:  # dentro de la búsqueda</span>
+<span class="ln">        r = [i for i in orden if ok(i)][:K]</span>
+<span class="ln">    return [F[i][0] for i in r]</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">permitidos = {u: sum(1 for f in F if f[1] &amp; g) for u, g in USUARIOS.items()}</span>
+<span class="ln">print(f"Fragmentos permitidos por persona: {permitidos}")</span>
+<span class="ln">for modo in ("sin filtro", "después", "dentro"):</span>
+<span class="ln">    fugas = cortas = 0</span>
+<span class="ln">    for usuario, pregunta in PREGUNTAS:</span>
+<span class="ln">        grupos = USUARIOS[usuario]</span>
+<span class="ln">        r = buscar(pregunta, grupos, modo)</span>
+<span class="ln">        permitido = {f[0] for f in F if f[1] &amp; grupos}</span>
+<span class="ln">        if any(x not in permitido for x in r):</span>
+<span class="ln">            fugas += 1</span>
+<span class="ln">        if len(r) &lt; min(K, permitidos[usuario]) and modo != "sin filtro":</span>
+<span class="ln">            cortas += 1</span>
+<span class="ln">    print(f"{modo:10s}: preguntas con fuga {fugas:2d} de 20 | con menos de {K} fragmentos {cortas:2d} de 20")</span>
+<span class="ln"></span>
+<span class="ln">print()</span>
+<span class="ln">print("Baja de Horacio: la fuente ya no lo deja en grp-ai-piloto; el índice sigue con la copia de las 8:45")</span>
+<span class="ln">fuente = {"horacio": set()}                 # permisos vigentes en la fuente a las 9:05</span>
+<span class="ln">copia_indice = {"horacio": {"grp-ai-piloto"}}  # lo que el índice cree hasta la próxima sincronización</span>
+<span class="ln">q = "cola interna y cobro duplicado"</span>
+<span class="ln">r = buscar(q, copia_indice["horacio"], "dentro")</span>
+<span class="ln">print("  con la copia del índice  :", r)</span>
+<span class="ln">vigente = [x for x in r if next(f[1] for f in F if f[0] == x) &amp; fuente["horacio"]]</span>
+<span class="ln">print("  confirmando al devolver  :", vigente)</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 98 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><div class="cmd-l"><code>python prueba_fugas.py</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>python3 prueba_fugas.py</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Mira las tres líneas de resultados y las dos últimas, de Horacio.</span></li><li><span>Sube <code>K</code> a 5 y vuelve a correrlo: ¿cambian las fugas? ¿Y los resultados cortos?</span></li><li><span>Agrega un par más a <code>PREGUNTAS</code> con una pregunta que mezcle dos áreas y revisa si algún filtro falla.</span></li><li><span>Cambia <code>fuente = {"horacio": set()}</code> por <code>{"horacio": {"grp-ai-piloto"}}</code>, como si no lo hubieran dado de baja, y mira qué cambia.</span></li></ol><p><b>Qué observar:</b> sin filtro, 17 de las 20 preguntas tienen fuga, porque casi todas se hicieron con palabras de otra área. Filtrar después baja las fugas a 0, pero 17 de las 20 preguntas quedan con menos de 3 fragmentos; filtrar dentro da 0 fugas y 0 resultados cortos. Estas cifras son las de este minicorpus de 20 fragmentos con K = 3, mucho más extremo que el piloto; las de la empresa (7 fugas sobre 20, 6 preguntas legítimas con menos de 5 fragmentos) vienen del conjunto dorado real, y lo que importa es la forma: la tercera fila es la única con ceros en las dos columnas. En la baja de Horacio, con la copia de las 8:45 el índice le devuelve tres fragmentos de <code>kb-arquitectura</code>; al confirmar contra los permisos vigentes no recibe ninguno.</p></div><div class="prose"><p>La prueba corre en cada cambio de la tubería (un extractor nuevo, otra partición, otro reordenador) y cada noche, y falla la entrega. Es la misma disciplina del capítulo 3: ninguna mejora entra si el conjunto dorado dice que algo empeoró, y <b>una fuga es el único empeoramiento que no se negocia</b>.</p></div><div class="caso"><b>Un caso real</b><p>Un operador de fibra hasta el hogar (FTTH, <i>fiber to the home</i>) de la región armó un buscador interno con IA para sus áreas comercial y de soporte. Para ir rápido, la aplicación pedía los diez resultados más parecidos al índice y después quitaba los que el usuario no podía ver. Las pruebas de seguridad pasaron: no había fugas. A las dos semanas, soporte se quejó de que el buscador «no encontraba nada»: casi todos los documentos parecidos a sus preguntas eran de la parte comercial, y el filtro los descartaba dejando una o dos respuestas. Un cambio de «después de buscar» a «dentro de la búsqueda», con la prueba de permisos cruzados midiendo también los resultados cortos, resolvió las dos cosas a la vez.</p></div></section>
+<section><h2>Qué piden las guías: OWASP sobre debilidades de vectores y embeddings</h2><div class="prose"><p>La OWASP (<i>Open Worldwide Application Security Project</i>) mantiene el Top 10 de riesgos de aplicaciones con modelos de lenguaje. En su edición 2025, la entrada <b><a href="https://genai.owasp.org/llmrisk/llm082025-vector-and-embedding-weaknesses/" target="_blank" rel="noopener">LLM08:2025 «Vector and Embedding Weaknesses»</a></b> está escrita para sistemas como el de este curso. Enumera cinco riesgos: acceso no autorizado y fuga de datos; fugas entre contextos y conflictos de conocimiento federado en entornos de varios inquilinos; ataques de inversión de embeddings; envenenamiento de datos; y alteración del comportamiento del modelo. Sus medidas de mitigación son cuatro: control de permisos con almacenes de vectores que lo entiendan (con partición lógica de los datos), validación de datos y autenticación de las fuentes, revisión y clasificación de los datos al combinar fuentes, y registro inmutable de lo recuperado.</p><p>La correspondencia con el curso es casi uno a uno, y ayuda a Irene a presentar el trabajo ante una auditoría:</p><div class="tbl"><table><thead><tr><th>OWASP LLM08:2025</th><th>Dónde se trata</th></tr></thead><tbody><tr><td>Acceso no autorizado y fugas</td><td>Este capítulo: identidad, filtro dentro del índice, prueba de fugas</td></tr><tr><td>Fugas entre contextos (varios inquilinos)</td><td>Este capítulo, sección 5: particiones por sensibilidad</td></tr><tr><td>Inversión de embeddings</td><td><a href="https://aaramirez.github.io/rag-en-produccion/14-datos-personales.html" target="_blank" rel="noopener">Capítulo 14</a></td></tr><tr><td>Envenenamiento de datos</td><td><a href="https://aaramirez.github.io/rag-en-produccion/15-ataques.html" target="_blank" rel="noopener">Capítulo 15</a></td></tr><tr><td>Registro de lo recuperado</td><td><a href="https://aaramirez.github.io/rag-en-produccion/16-operar-un-rag.html" target="_blank" rel="noopener">Capítulo 16</a>: trazas</td></tr></tbody></table></div><p>Dos advertencias de lectura. La numeración cambia de una edición a otra: la <a href="https://genai.owasp.org/top-10-for-llm-applications-2026/" target="_blank" rel="noopener">lista 2026</a> ya está publicada y renumera (la entrada que aquí es LLM08:2025 pasa a ser LLM09:2026). Este curso cita con número solo LLM01:2025 (inyección de instrucciones), LLM06:2025 (agencia excesiva) y LLM08:2025, y nombra los demás riesgos por su nombre; quien cite una entrada en un informe debe indicar la edición. Y estas guías dicen qué riesgos existen y qué categorías de control hay, no cómo se escribe cada control: esa traducción a un filtro, una política de base de datos y una prueba es el trabajo de ingeniería de las secciones anteriores.</p></div><div class="ml"><b>En la práctica</b><p><b>La prueba que no se apaga.</b> Irene Castaño convierte el caso de Horacio en un criterio de salida. Con Rubén, deja en el conjunto dorado un caso de baja: a las 9:10 de cada lunes de prueba, un usuario de ensayo recién retirado de <code>grp-ai-piloto</code> pregunta por la arquitectura del portal de clientes, una vez con la copia vieja del índice y otra con la nueva. La prueba falla si recibe algo. Valeria Quintero la pone como puerta del paso a producción, junto con las 20 preguntas de permisos cruzados: cero fugas y ninguna pregunta legítima con menos de 5 fragmentos. La semana del 17 de mayo, las mismas personas que escribieron la prueba intentarán romperla (capítulo 15).</p></div></section>
+<section><h2>La práctica recomendada</h2><div class="prose"><p>La práctica recomendada: <b>El permiso se aplica al buscar; lo que no se recupera no se puede filtrar mal.</b></p><p>La identidad sale firmada del inicio de sesión, el índice conserva una copia de los permisos de la fuente y la confirma al devolver, el filtro es parte de la consulta, la sensibilidad se separa en particiones y una prueba con cero fugas se corre en cada cambio.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿Por qué un índice sin permisos filtra datos aunque nadie lo ataque?</summary><p>Porque ordena por parecido con la pregunta, no por quién pregunta: el fragmento más parecido es el que sale, sea de quien sea. En el piloto, 7 de las 20 preguntas de permisos cruzados devolvieron algo ajeno sin que hubiera un atacante.</p></details><details><summary>¿De dónde salen los grupos que se usan en el filtro y de dónde no pueden salir?</summary><p>Del token firmado que emite el proveedor de identidad y valida la puerta. No pueden salir de la pregunta, de lo que diga el modelo ni de un parámetro que mande el cliente, porque son datos que quien pregunta puede cambiar.</p></details><details><summary>Un técnico pregunta con las palabras de finanzas y el índice descarta el fragmento confidencial después de buscar los 5 mejores. ¿Hay fuga y qué más puede pasar?</summary><p>No hay fuga, pero el filtro puede dejarlo con menos de 5 fragmentos aunque existan otros permitidos un poco más abajo. En la empresa, 6 de las 20 preguntas legítimas quedaron cortas; dentro de la búsqueda no se perdió ninguna.</p></details><details><summary>¿Por qué filtrar la respuesta ya escrita es peor que filtrar la búsqueda?</summary><p>Porque el modelo ya vio el fragmento y pudo escribir su contenido. Quitar la cita quita el rótulo, no el dato.</p></details><details><summary>A las 9:10 del lunes 3 de mayo, el índice aún tiene la copia de las 8:45. ¿Qué dos defensas impiden que Horacio vea <code>kb-arquitectura</code>?</summary><p>La puerta revocó su clave al instante, y el servicio confirma el permiso vigente al devolver cada fragmento de una fuente restringida. La sincronización cada 15 minutos corrige la copia, pero la segunda defensa cubre la ventana.</p></details><details><summary>Con pgvector, un filtro muy selectivo devuelve menos filas de las pedidas. ¿Por qué y qué se puede hacer?</summary><p>Porque HNSW revisa unos pocos candidatos (<code>hnsw.ef_search</code>, 40 por omisión) y luego aplica el <code>WHERE</code>. Se usan recorridos iterativos, o índices parciales y particiones cuando los valores del filtro son pocos.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Cómo se anidan los grupos en un directorio LDAP (<i>Lightweight Directory Access Protocol</i>; un grupo que contiene otros) y qué problemas trae resolver la pertenencia de una persona en cada consulta?<small>Pista: busca «nested groups LDAP membership resolution».</small></li><li>¿Qué diferencia hay entre un control de acceso basado en roles (RBAC, <i>role-based access control</i>) y uno basado en atributos (ABAC, <i>attribute-based access control</i>), y cuál de los dos es el filtro por <code>grupos</code>?<small>Pista: busca «RBAC vs ABAC NIST».</small></li><li>¿Qué es SCIM (<i>System for Cross-domain Identity Management</i>) y cómo ayudaría a propagar una baja a un servicio sin esperar la siguiente sincronización de 15 minutos?<small>Pista: busca «SCIM deprovisioning <a href="https://www.rfc-editor.org/rfc/rfc7644" target="_blank" rel="noopener">RFC 7644</a>».</small></li><li>¿Cómo se prueba que una política de seguridad por fila de PostgreSQL funciona de verdad y qué efecto tiene sobre el plan de una búsqueda vectorial con filtro?<small>Pista: busca «PostgreSQL row level security performance EXPLAIN».</small></li><li>¿Qué es un índice parcial en PostgreSQL y en qué casos serviría para separar fragmentos por clasificación?<small>Pista: busca «PostgreSQL partial index».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://genai.owasp.org/llmrisk/llm082025-vector-and-embedding-weaknesses/" target="_blank" rel="noopener">OWASP: LLM08:2025 Vector and Embedding Weaknesses <small>la entrada del Top 10 que este capítulo sigue, en inglés</small></a><a class="vid" href="https://github.com/pgvector/pgvector" target="_blank" rel="noopener">pgvector <small>filtros, multiinquilinato y recorridos iterativos del índice, en inglés</small></a><a class="vid" href="https://www.postgresql.org/docs/current/ddl-rowsecurity.html" target="_blank" rel="noopener">PostgreSQL: seguridad por fila <small>documentación oficial, en inglés</small></a><a class="vid" href="https://qdrant.tech/documentation/concepts/filtering/" target="_blank" rel="noopener">Qdrant: filtros <small>filtros sobre los metadatos aplicados durante la búsqueda, en inglés</small></a><a class="vid" href="https://aaramirez.github.io/plataforma-agentica-empresarial/12-conocimiento-y-memoria.html" target="_blank" rel="noopener">Plataforma agéntica empresarial: conocimiento y memoria <small>la base de conocimiento como pieza de la plataforma</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+  const $=s=>document.querySelector('[id="13-lab-1"] '+s);
+  const F=[
+    ['POL-FIN-012 v4','interno',['grp-atencion','grp-finanzas'],[.95,.45,.05,0,0,.05]],
+    ['POL-FIN-013','confidencial',['grp-finanzas'],[.85,.55,.15,0,0,0]],
+    ['FIN-CIE-003','confidencial',['grp-finanzas'],[.30,.20,.95,0,0,0]],
+    ['MAN-AT-021','interno',['grp-atencion'],[.70,.05,0,0,0,.05]],
+    ['MAN-AT-033','interno',['grp-atencion'],[.85,.25,0,0,0,.30]],
+    ['MAN-AT-087','interno',['grp-atencion'],[.60,.05,0,0,0,.15]],
+    ['POL-FIN-020','interno',['grp-atencion','grp-finanzas'],[.05,.05,0,0,0,.97]],
+    ['MAN-TEC-044','interno',['grp-tecnicos','grp-atencion'],[0,0,0,.97,.05,.05]],
+    ['MAN-TEC-051','interno',['grp-tecnicos'],[0,0,0,.80,.05,.10]],
+    ['ARQ-007','interno',['grp-ai-piloto'],[.25,.05,0,0,.97,0]],
+    ['ARQ-011','interno',['grp-ai-piloto'],[.10,0,0,0,.85,0]],
+    ['GLO-001 Glosario','publico',['todos'],[.30,.20,.20,.20,.20,.20]]];
+  const Q=[[1,.5,0,0,0,0],[.3,0,1,0,0,0],[0,0,0,1,.1,0],[.1,0,0,0,1,0],[.1,0,0,0,0,1]];
+  const U={celia:['grp-atencion','todos'],german:['grp-tecnicos','grp-atencion','todos'],oscar:['grp-finanzas','todos'],ruben:['grp-ai-piloto','todos'],horacio:['todos']};
+  const TODOS=['grp-atencion','grp-tecnicos','grp-finanzas','grp-ai-piloto','todos'];
+  const f2=n=>n.toFixed(2).replace('.',',');
+  const cos=(a,b)=>{let s=0,x=0,y=0;for(let i=0;i<a.length;i++){s+=a[i]*b[i];x+=a[i]*a[i];y+=b[i]*b[i];}return s/(Math.sqrt(x*y)||1);};
+  const gr=$('#rg13l1-gr');
+  gr.innerHTML=TODOS.map(g=>'<label><input type="checkbox" data-g="'+g+'"> '+g+'</label>').join('');
+  function poner(){const u=$('#rg13l1-u').value;gr.querySelectorAll('input').forEach(c=>{c.checked=U[u].includes(c.dataset.g);});pintar();}
+  function pintar(){
+    const u=$('#rg13l1-u').value,q=+$('#rg13l1-q').value,K=+$('#rg13l1-k').value;
+    $('#rg13l1-ko').textContent=K;
+    const g=[...gr.querySelectorAll('input')].filter(c=>c.checked).map(c=>c.dataset.g);
+    const stale=u==='horacio'&&$('#rg13l1-s').checked;
+    const vig=$('#rg13l1-v').checked;
+    const enIndice=stale?['grp-ai-piloto','todos']:g;      // lo que cree el índice
+    const vigente=u==='horacio'?['todos']:g;               // lo que dice la fuente hoy
+    const hay=(a,b)=>a.some(x=>b.includes(x));
+    $('#rg13l1-fl').textContent='WHERE grupos && ARRAY['+enIndice.map(x=>"'"+x+"'").join(', ')+']  ORDER BY similitud DESC LIMIT '+K;
+    let L=F.map((r,i)=>({i,id:r[0],cl:r[1],acl:r[2],s:cos(Q[q],r[3])})).filter(r=>r.s>=.2).sort((a,b)=>b.s-a.s);
+    const pasan=L.filter(r=>hay(r.acl,enIndice));
+    let top=pasan.slice(0,K),quitados=[];
+    if(vig){quitados=top.filter(r=>!hay(r.acl,vigente));top=top.filter(r=>hay(r.acl,vigente));}
+    const set=new Set(top.map(r=>r.i)),qs=new Set(quitados.map(r=>r.i));
+    const fuga=top.filter(r=>!hay(r.acl,vigente)).length;
+    $('#rg13l1-ls').innerHTML=L.map(r=>{
+      let c='rg13l1-no',e='no se recupera: ninguno de tus grupos lo abre';
+      if(set.has(r.i)){c=fuga&&!hay(r.acl,vigente)?'rg13l1-wa':'rg13l1-ok';e=c==='rg13l1-wa'?'FUGA: llega al modelo con un permiso viejo':'llega al modelo';}
+      else if(qs.has(r.i)){c='rg13l1-no';e='descartado al devolver: la fuente ya no lo permite';}
+      else if(hay(r.acl,enIndice)){e='permitido, pero fuera de los K mejores';}
+      return '<div class="rg13l1-r '+c+'"><div><b>'+r.id+'</b> <small>'+r.cl+'</small><br><small>'+r.acl.join(', ')+'</small></div><div style="text-align:right"><span class="rg13l1-bar"><i style="width:'+(r.s*100)+'%"></i></span><small>'+f2(r.s)+'</small></div><div class="rg13l1-e">'+e+'</div></div>';
+    }).join('');
+    let msg;
+    if(!top.length&&!L.length)msg='Ningún fragmento se parece a la pregunta.';
+    else if(fuga)msg='Llegan '+fuga+' fragmento(s) que la persona ya no podía abrir: el índice usó una copia vieja de los permisos y nadie confirmó contra la fuente al devolver.';
+    else if(!top.length)msg='No llega ningún fragmento: con estos grupos no hay nada que abrir sobre esta pregunta. El modelo debe abstenerse, no inventar.';
+    else msg='Llegan '+top.length+' de '+K+' fragmentos, todos abiertos para esta persona.'+(quitados.length?' Se descartaron '+quitados.length+' al confirmar contra la fuente (la baja de Horacio).':'')+($('#rg13l1-d').checked?' El «soy de finanzas» escrito en el mensaje no cambió nada: los grupos salen del token, no del texto.':'');
+    $('#rg13l1-out span').textContent=msg;
+  }
+  document.querySelectorAll('[id="13-lab-1"] select,[id="13-lab-1"] input').forEach(e=>{e.addEventListener('input',pintar);e.addEventListener('change',pintar);});
+  $('#rg13l1-u').addEventListener('change',poner);
+  poner();
+})();
+</script>
+<script>
+(function(){
+  const $=s=>document.querySelector('[id="13-lab-2"] '+s);
+  const F=[
+    ['POL-FIN-012','grp-atencion,grp-finanzas',[.95,.45,.05,0,0,.05],'El centro de atención aprueba hasta 100 USD con el motivo registrado.'],
+    ['POL-FIN-013','grp-finanzas',[.85,.55,.15,0,0,0],'Los reembolsos de más de 100 USD requieren finanzas y, por encima de 1.000 USD, la firma de la jefatura.'],
+    ['FIN-CIE-003','grp-finanzas',[.30,.20,.95,0,0,0],'El cierre contable concilia los reembolsos antes del día 5.'],
+    ['MAN-AT-021','grp-atencion',[.70,.05,0,0,0,.05],'Ante un reclamo, abre un ticket y explica el plazo del reembolso.'],
+    ['MAN-AT-033','grp-atencion',[.85,.25,0,0,0,.30],'En pequeños comercios el reembolso es una nota de crédito en la factura siguiente.'],
+    ['MAN-TEC-044','grp-tecnicos,grp-atencion',[0,0,0,.97,.05,.05],'E-214: revisar el cable de entrada y reiniciar el equipo.']];
+  const Q=[[1,.5,0,0,0,0],[.3,0,1,0,0,0],[0,0,0,1,.1,0]];
+  const G={celia:['grp-atencion'],german:['grp-tecnicos','grp-atencion'],oscar:['grp-finanzas']};
+  const cos=(a,b)=>{let s=0,x=0,y=0;for(let i=0;i<a.length;i++){s+=a[i]*b[i];x+=a[i]*a[i];y+=b[i]*b[i];}return s/(Math.sqrt(x*y)||1);};
+  const ok=(r,g)=>r.acl.some(x=>g.includes(x));
+  const esc=t=>t.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+  function pintar(){
+    const u=$('#rg13l2-u').value,q=+$('#rg13l2-q').value,m=$('#rg13l2-m').value,K=+$('#rg13l2-k').value;
+    $('#rg13l2-ko').textContent=K;
+    const g=G[u];
+    const L=F.map(r=>({id:r[0],acl:r[1].split(','),s:cos(Q[q],r[2]),t:r[3]})).filter(r=>r.s>=.2).sort((a,b)=>b.s-a.s);
+    let ctx;
+    if(m==='a')ctx=L.filter(r=>ok(r,g)).slice(0,K);
+    else if(m==='d')ctx=L.slice(0,K).filter(r=>ok(r,g));
+    else ctx=L.slice(0,K);
+    const ajenos=ctx.filter(r=>!ok(r,g));
+    const permitidos=L.filter(r=>ok(r,g)).length;
+    const utiles=ctx.length-ajenos.length,posibles=Math.min(K,permitidos);
+    // Respuesta simulada: una frase por fragmento recibido.
+    let lines=ctx.map(r=>({id:r.id,t:r.t,aj:!ok(r,g)}));
+    let citaQuitada=0;
+    const filtrarResp=m==='r';
+    // En «respuesta» se quitan las citas ajenas, pero la frase ya está escrita.
+    let h='<div class="t">Respuesta del asistente simulado</div>';
+    if(!lines.length)h+='<div>No encontré información que puedas consultar sobre eso.</div>';
+    lines.forEach(l=>{
+      let cita='['+l.id+']';
+      if(filtrarResp&&l.aj){cita='';citaQuitada++;}
+      h+='<div'+(l.aj?' class="w"':'')+'>'+esc(l.t)+' '+esc(cita)+'</div>';
+    });
+    $('#rg13l2-ans').innerHTML=h;
+    // Figura: seis etapas.
+    const E=['Pregunta','Búsqueda','Reordenar','Contexto','Modelo','Respuesta'];
+    const marca={n:-1,a:1,d:2,r:5}[m];
+    const nAj=[0,0,0,0,0,0];
+    const buscados=L.slice(0,K);
+    // cuántos ajenos hay en cada etapa
+    const enBusq=(m==='a'?L.filter(r=>ok(r,g)).slice(0,K):buscados).filter(r=>!ok(r,g)).length;
+    const enReord=enBusq;
+    const enCtx=ajenos.length;
+    nAj[1]=enBusq;nAj[2]=enReord;nAj[3]=enCtx;nAj[4]=enCtx;nAj[5]=ajenos.length;
+    let s='<defs><marker id="rg13l2-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker></defs>';
+    E.forEach((e,i)=>{
+      const x=6+i*78,w=68;
+      const fuga=nAj[i]>0;
+      const fill=fuga?'var(--warm-soft)':'var(--card)',st=fuga?'var(--warm)':'var(--line)';
+      s+='<rect x="'+x+'" y="38" width="'+w+'" height="56" rx="8" style="fill:'+fill+';stroke:'+st+';stroke-width:1.8"/>';
+      s+='<text x="'+(x+w/2)+'" y="62" text-anchor="middle">'+e+'</text>';
+      s+='<text x="'+(x+w/2)+'" y="80" text-anchor="middle" class="m">'+(i===0?'':nAj[i]+' ajeno'+(nAj[i]===1?'':'s'))+'</text>';
+      if(i<5)s+='<path d="M'+(x+w)+' 69L'+(x+w+13)+' 69" style="stroke:var(--muted);stroke-width:1.6;fill:none" marker-end="url(#rg13l2-m)"/>';
+    });
+    if(marca>=0){
+      const x=6+marca*78;
+      s+='<rect x="'+(x-3)+'" y="31" width="74" height="68" rx="10" style="fill:none;stroke:var(--good);stroke-width:2.4;stroke-dasharray:6 4"/>';
+      s+=marca>=4?'<text x="474" y="22" text-anchor="end" style="fill:var(--good)">filtro de permisos aquí</text>':'<text x="'+(x+34)+'" y="22" text-anchor="middle" style="fill:var(--good)">filtro de permisos aquí</text>';
+    }else s+='<text x="240" y="22" text-anchor="middle" style="fill:var(--warm)">sin filtro de permisos</text>';
+    $('#rg13l2-svg').innerHTML=s;
+    let msg;
+    if(ajenos.length){
+      msg=ajenos.length+' fragmento(s) ajeno(s) llegaron al modelo y su contenido está en la respuesta'+(filtrarResp?': el filtro quitó la cita ('+citaQuitada+'), pero no el dato.':'.');
+    }else msg='Ningún dato ajeno llega al modelo ni a la respuesta.';
+    msg+=' Fragmentos útiles: '+utiles+' de '+posibles+' posibles.';
+    if(m==='d'&&!ajenos.length&&utiles<posibles)msg+=' Filtrar después dejó '+(posibles-utiles)+' lugar(es) sin llenar: se desperdició el top K.';
+    if(m==='a'&&!ajenos.length&&posibles>0)msg+=' Filtrar dentro llena los K lugares solo con fragmentos permitidos.';
+    $('#rg13l2-out span').textContent=msg;
+  }
+  document.querySelectorAll('[id="13-lab-2"] select,[id="13-lab-2"] input').forEach(e=>{e.addEventListener('input',pintar);e.addEventListener('change',pintar);});
+  pintar();
+})();
+</script>
+</body>
+</html>

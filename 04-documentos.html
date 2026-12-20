@@ -1,0 +1,654 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Documentos · RAG en producción · RAG en producción</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Cómo construir, asegurar y operar un sistema de generación aumentada por recuperación (RAG) que responde con los documentos de la empresa: las opciones de implementación (servicio administrado, plataforma abierta, framework o a la medida), la evaluación primero, la tubería de indexación (documentos, partición, embeddings, base vectorial, frescura), la tubería de consulta (búsqueda híbrida, reordenamiento, reescritura, citas, RAG agéntico y GraphRAG) y la seguridad y la privacidad de punta a punta: permisos, datos personales, borrado, ataques y operación.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="documentos">
+<header class="topbar"><a class="brand" href="index.html">RAG en <b>producción</b></a><span class="eyebrow">Curso visual e interactivo · Datos e inteligencia artificial</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 04 DE 16</span><h1>De documento a texto confiable: PDF, tablas, imágenes y escaneos</h1><p class="lede">Antes de partir, buscar o responder hay que leer, y leer bien. Un PDF no guarda tablas ni párrafos: guarda letras con coordenadas, y un escaneo ni siquiera guarda letras. Este capítulo recorre cómo se saca texto confiable de documentos reales (tablas, columnas, escaneos y páginas con figuras), qué ficha debe acompañar a cada pedazo desde el origen y qué documentos no deben entrar al índice.</p><p class="descargas"><a href="04-documentos.md" download>Descargar en Markdown (.md)</a><a href="curso-completo.md" download>El curso completo (.md)</a></p></header>
+<section><h2>Por qué la calidad de la extracción limita todo lo demás</h2><div class="prose"><p><b>Jueves 1 de abril de 2027.</b> Rubén Aldana y Adrián Cuéllar se sientan frente a una pantalla con 30 documentos pasados por el extractor del prototipo, el mismo que Adrián escribió el 1 de marzo. Rubén no mira ningún número: lee el texto que salió, documento por documento, con el original al lado. En media hora tienen una lista corta. La tabla de <code>POL-FIN-020</code> (cargos por reconexión) salió con los nombres de los planes en un renglón y los cargos en otro. La hoja de instalación <code>MAN-TEC-051</code> salió vacía: es un escaneo. El caso copiado en <code>MAN-AT-087</code> trae el nombre, el teléfono y el número de cliente de Fabián Lugo, un cliente ficticio. Y en la carpeta de finanzas están las dos versiones de <code>POL-FIN-012</code>, sin nada que diga cuál es la vigente: el origen del «50 USD» del primer día. Ninguna de las cuatro cosas la puede arreglar un modelo de embeddings ni un reordenador.</p></div><div class="analogia"><b>Imagínalo así</b><p>Una biblioteca recibe una donación de cajas con papeles. Antes de que el bibliotecario pueda ayudar a nadie, alguien tiene que abrirlas, fotocopiar, ordenar y rotular cada hoja. Si el que fotocopia corta la tabla a la mitad, si no puede leer una hoja manuscrita o si deja pasar la libreta de un cliente, el bibliotecario más listo del mundo trabajará con papeles malos. En un RAG, el que fotocopia es el <b>extractor</b> o <b>parser</b> (<i>parser</i>): el programa que convierte un archivo en texto con estructura.</p></div><div class="prose"><p>Este es el primer eslabón de la <b>tubería de indexación</b> (<i>indexing pipeline</i>) y tiene una propiedad que lo hace especial: <b>cada pieza posterior solo ve lo que le entrega la anterior</b>. La partición no puede recomponer una tabla que llegó desordenada, el modelo de embeddings no puede vectorizar un texto que no existe y el reordenador no puede ordenar un fragmento que nadie recuperó. La <b>generación aumentada por recuperación</b> (<i>retrieval-augmented generation</i>, RAG) se explica en <a href="https://aaramirez.github.io/aplicaciones-con-ia/08-rag.html" target="_blank" rel="noopener">Aplicaciones con IA</a>; aquí interesa qué le pasa a un archivo antes de que ese recorrido empiece.</p><p>Un extractor falla de tres maneras, y conviene distinguirlas porque se arreglan distinto:</p><ul><li><b>Texto ausente.</b> El archivo es una imagen (un escaneo, una foto de una hoja) y no hay letras que leer. Sin <b>reconocimiento óptico de caracteres</b> (<i>optical character recognition</i>, OCR), el documento queda mudo.</li><li><b>Texto desordenado.</b> Las letras están, pero salen en otro orden: dos columnas que se mezclan, una tabla leída columna por columna, una nota al pie en medio de una frase.</li><li><b>Texto de más.</b> Encabezados y pies de página repetidos en cada hoja («Documento interno · página 7»), menús de una página web, números de línea. Ensucian los fragmentos y los vectores.</li></ul><p>La primera comprobación es la más barata y la que más se omite: <b>leer una muestra a mano antes de indexar</b>. No hace falta un programa. Se toman 30 documentos que representen la variedad (los que tienen tablas, los escaneados, los de dos columnas) y se lee lo que salió del extractor con el original al lado. Una pregunta del conjunto dorado del <a href="https://aaramirez.github.io/rag-en-produccion/03-evaluar-primero.html" target="_blank" rel="noopener">capítulo 3</a> cuya respuesta no sobrevive a la extracción es una falla de extracción aunque el ranking se vea bien: ningún ajuste posterior la arregla, y gastar semanas en embeddings para un texto roto es el error más común de esta etapa.</p><p>También conviene saber por qué en el curso la versión <code>v1</code> de la tubería cambió dos cosas a la vez (extracción con estructura y partición por encabezados) y su exhaustividad@5 pasó de 0,58 a 0,66. Cuando se mide una mejora lo ideal es cambiar una pieza por vez, pero esta vez son inseparables: la partición por encabezados necesita encabezados, y solo la extracción nueva los conserva. La métrica es <b>exhaustividad</b> (<i>recall</i>) en los cinco primeros resultados, sobre las 100 preguntas con respuesta del <code>conjunto-dorado-v1</code>.</p></div><figure class="fig fig-flujo" id="04-diagrama-1"><div class="lienzo"><svg viewBox="0 0 400 457" role="img" aria-label="Flujo de la extracción en cinco pasos y tres salidas. Un documento en su fuente llega a la pregunta de si la página tiene texto: si no lo tiene, pasa por OCR o un modelo de visión; si lo tiene, por un parser con análisis de diseño que conserva el orden, las tablas y los encabezados. Ambos caminos producen texto con estructura en Markdown. Después una puerta de ingesta revisa los metadatos y los datos personales y decide: lo restringido o sin dueño no entra, lo que trae datos personales queda en cuarentena hasta anonimizarlo y lo demás sigue a la partición.">
+<defs><marker id="c04d1-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="14" y="19" class="t t-xs t-b t-m" style="font-size:11px;" text-anchor="start">DE DOCUMENTO A TEXTO CON ESTRUCTURA, CON UNA</text>
+<text x="14" y="33" class="t t-xs t-b t-m" style="font-size:11px;" text-anchor="start">PUERTA AL FINAL</text>
+<rect x="14" y="44" width="240" height="51" rx="8" class="d-casa"/>
+<text x="134" y="65.4" class="t t-b k-casa" style="font-size:14px;" text-anchor="middle">Documento en su fuente</text>
+<text x="134" y="83.7" class="t t-s" style="font-size:12px;" text-anchor="middle">PDF, Word, wiki o escaneo</text>
+<path d="M134 95L134 109" class="ln" style="stroke-width:1.6" marker-end="url(#c04d1-m)"/>
+<rect x="14" y="109" width="240" height="33" rx="8" class="c-red"/>
+<text x="134" y="130.4" class="t t-b k-red" style="font-size:14px;" text-anchor="middle">¿La página tiene texto?</text>
+<rect x="278" y="105" width="108" height="62" rx="8" class="c-fis"/>
+<text x="332" y="124.4" class="t t-b k-fis" style="font-size:14px;" text-anchor="middle">No: OCR</text>
+<text x="332" y="142.7" class="t t-s" style="font-size:12px;" text-anchor="middle">o modelo de</text>
+<text x="332" y="157.7" class="t t-s" style="font-size:12px;" text-anchor="middle">visión</text>
+<path d="M254 125.5L278 125.5" class="ln" style="stroke-width:1.6" marker-end="url(#c04d1-m)"/>
+<text x="266" y="119.5" class="t t-s" style="font-size:11px;" text-anchor="middle">no</text>
+<text x="148" y="164" class="t t-s" style="font-size:11px;" text-anchor="start">sí</text>
+<path d="M134 142L134 170" class="ln" style="stroke-width:1.6" marker-end="url(#c04d1-m)"/>
+<rect x="14" y="170" width="240" height="51" rx="8" class="c-tra"/>
+<text x="134" y="191.4" class="t t-b k-tra" style="font-size:14px;" text-anchor="middle">Parser con diseño</text>
+<text x="134" y="209.7" class="t t-s" style="font-size:12px;" text-anchor="middle">orden, tablas, encabezados</text>
+<path d="M332 164L332 195.5L254 195.5" class="ln" style="stroke-width:1.6" marker-end="url(#c04d1-m)"/>
+<path d="M134 221L134 235" class="ln" style="stroke-width:1.6" marker-end="url(#c04d1-m)"/>
+<rect x="14" y="235" width="372" height="51" rx="8" class="c-enl"/>
+<text x="200" y="256.4" class="t t-b k-enl" style="font-size:14px;" text-anchor="middle">Texto con estructura</text>
+<text x="200" y="274.7" class="t t-s" style="font-size:12px;" text-anchor="middle">Markdown: títulos y tablas</text>
+<path d="M200 286L200 300" class="ln" style="stroke-width:1.6" marker-end="url(#c04d1-m)"/>
+<rect x="14" y="300" width="372" height="51" rx="8" class="c-apl"/>
+<text x="200" y="321.4" class="t t-b k-apl" style="font-size:14px;" text-anchor="middle">Puerta de ingesta</text>
+<text x="200" y="339.7" class="t t-s" style="font-size:12px;" text-anchor="middle">metadatos y datos personales</text>
+<path d="M200 351L73 369" class="ln" style="stroke-width:1.6" marker-end="url(#c04d1-m)"/>
+<path d="M200 351L200 369" class="ln" style="stroke-width:1.6" marker-end="url(#c04d1-m)"/>
+<path d="M200 351L327 369" class="ln" style="stroke-width:1.6" marker-end="url(#c04d1-m)"/>
+<rect x="14" y="369" width="118" height="76" rx="8" class="caja" style="stroke-dasharray:5 4"/>
+<text x="73" y="395.4" class="t t-b" style="font-size:14px;" text-anchor="middle">No entra</text>
+<text x="73" y="413.7" class="t t-s" style="font-size:12px;" text-anchor="middle">restringido o</text>
+<text x="73" y="428.7" class="t t-s" style="font-size:12px;" text-anchor="middle">sin dueño</text>
+<rect x="141" y="369" width="118" height="76" rx="8" class="c-fis"/>
+<text x="200" y="395.4" class="t t-b k-fis" style="font-size:14px;" text-anchor="middle">Cuarentena</text>
+<text x="200" y="413.7" class="t t-s" style="font-size:12px;" text-anchor="middle">datos personales</text>
+<text x="200" y="428.7" class="t t-s" style="font-size:12px;" text-anchor="middle">hasta anonimizar</text>
+<rect x="268" y="369" width="118" height="76" rx="8" class="c-enl"/>
+<text x="327" y="395.4" class="t t-b k-enl" style="font-size:14px;" text-anchor="middle">Partición</text>
+<text x="327" y="413.7" class="t t-s" style="font-size:12px;" text-anchor="middle">capítulo 05, con</text>
+<text x="327" y="428.7" class="t t-s" style="font-size:12px;" text-anchor="middle">sus metadatos</text>
+</svg></div><figcaption><b>De documento a texto con estructura, con una puerta al final.</b> Un documento en su fuente llega a una pregunta: ¿la página tiene texto? Si no lo tiene, pasa por reconocimiento óptico o por un modelo de visión; si lo tiene, por un parser con análisis de diseño que conserva el orden, las tablas y los encabezados. Los dos caminos terminan en texto con estructura, en Markdown. Una puerta de ingesta revisa los metadatos y los datos personales: lo restringido o sin dueño no entra, lo que trae datos personales espera en cuarentena y lo demás pasa a la partición.</figcaption></figure></section>
+<section><h2>Parsers abiertos y servicios: Docling, Unstructured y extractores de las nubes</h2><div class="prose"><p>Hay tres familias de extractores, de menos a más capaces y de más a menos baratos de operar. Los productos que siguen son <b>ejemplos públicos del mercado a diciembre de 2026</b>, no recomendaciones; la lista completa de opciones de implementación y dónde vive cada dato es del <a href="https://aaramirez.github.io/rag-en-produccion/02-opciones-de-implementacion.html" target="_blank" rel="noopener">capítulo 2</a>.</p><p><b>Extractores de texto simple.</b> Bibliotecas como <code>pypdf</code> leen la capa de texto de un PDF y devuelven las letras con sus posiciones. Son rápidas, corren en cualquier computadora y no necesitan modelos. No entienden qué es una tabla ni una columna: entregan el texto en el orden en que el archivo lo dibujó, y hay modos (como el de «diseño» de <code>pypdf</code>) que usan las posiciones para conservar la alineación horizontal. Para documentos de texto corrido, como muchos manuales, bastan.</p><p><b>Parsers con modelos de diseño.</b> Analizan la página como lo haría una persona: dónde hay un título, una tabla, una figura, en qué orden se lee. <b>Docling</b> (licencia MIT, de IBM Research y hoy en la fundación LF AI &amp; Data) usa un modelo de diseño de página entrenado con el conjunto DocLayNet y otro de estructura de tablas llamado TableFormer, según su informe técnico (<a href="https://arxiv.org/abs/2408.09869" target="_blank" rel="noopener">arXiv 2408.09869</a>); lee PDF, DOCX, PPTX, XLSX, HTML e imágenes, exporta a Markdown, HTML y JSON, ofrece varios motores de OCR y admite ejecución local, que es lo que importa para datos sensibles. <b>Unstructured</b> (biblioteca de código abierto, con un servicio comercial aparte) devuelve una lista de <b>elementos</b> con tipo (<code>Title</code>, <code>NarrativeText</code>, <code>Table</code>…) y metadatos como el número de página, y su parámetro <code>strategy</code> elige entre <code>fast</code> (reglas, rápida), <code>hi_res</code> (modelos de diseño) y <code>ocr_only</code>; su propia documentación presenta la biblioteca abierta como punto de partida para prototipos y remite al servicio para producción, un límite que conviene leer antes de depender de ella.</p><p><b>Servicios de las nubes.</b> Amazon Textract detecta texto impreso y manuscrito, formularios, tablas y diseño en imágenes y escaneos; Azure Document Intelligence tiene un modelo de diseño (<i>layout</i>) que devuelve su resultado también en Markdown; Google Cloud Document AI ofrece análisis de diseño y reconocimiento óptico empresarial. Son los que mejor resuelven los casos difíciles sin que el equipo opere modelos, y a cambio <b>el documento completo sale hacia el proveedor</b>, incluidos los confidenciales. En la empresa ficticia eso decidió: el ADR 0008 (el <b>registro de decisión de arquitectura</b>, <i>architecture decision record</i>, que aprobó Valeria Quintero el 12 de marzo) fijó un extractor abierto que corre dentro de la infraestructura, con Docling como ejemplo, y dejó un servicio de una nube como alternativa documentada, sujeta a las excluyentes de Irene Castaño.</p><div class="tbl"><table><thead><tr><th>Familia</th><th>Entrega</th><th>Dónde corre</th><th>Qué vigilar</th></tr></thead><tbody><tr><td>Texto simple (<code>pypdf</code>)</td><td>Letras y posiciones</td><td>Cualquier máquina</td><td>Tablas y columnas se pierden; no lee escaneos</td></tr><tr><td>Parser con diseño (Docling, Unstructured <code>hi_res</code>)</td><td>Elementos, tablas, Markdown</td><td>En casa, con modelos de imagen</td><td>Más lento; licencias de los modelos; GPU (<i>graphics processing unit</i>, tarjeta gráfica) opcional</td></tr><tr><td>Servicio de una nube</td><td>Texto, tablas, formularios</td><td>En el proveedor</td><td>Residencia y retención del documento; costo por página</td></tr></tbody></table></div><p>La elección no sale de una tabla de características. Sale de correr los candidatos sobre la misma muestra de 30 documentos y comparar, pregunta por pregunta, cuáles sobreviven: con el conjunto dorado ya armado, medir un extractor es repetir lo que se hizo para medir el sistema.</p></div></section>
+<section><h2>Tablas, encabezados y listas: conservar la estructura</h2><div class="prose"><p>Un PDF no tiene tablas. Tiene <b>letras con coordenadas</b>: «Comercio» en (50, 650), «12» en (200, 650). Lo que a la vista es una tabla es una coincidencia de posiciones, y reconstruirla es un problema de geometría: agrupar letras en renglones por su altura, en columnas por su posición horizontal, y decidir qué celdas se combinan. Un extractor simple no lo intenta; uno con modelo de estructura de tablas sí.</p><p>La falla clásica es la de <code>POL-FIN-020</code>. Algunos generadores de PDF escriben la tabla columna por columna, y un extractor que sigue el orden del archivo entrega primero los nombres de los planes, luego los cargos y después los plazos. Nadie, ni una persona ni un modelo, puede saber cuál <code>12</code> es el de «Comercio» si los números llegan sin sus filas. La pregunta <code>Q-027</code> («¿Cuánto cuesta reconectar a un comercio?», respuesta: 12 USD) se vuelve imposible desde el primer eslabón.</p></div><figure class="fig fig-comparacion" id="04-diagrama-2"><div class="lienzo"><svg viewBox="0 0 400 478" role="img" aria-label="La misma tabla de cargos de reconexión pasada por tres extractores. El extractor A, de texto plano, entrega las columnas una tras otra y separa Comercio de su cargo de 12, así que la pregunta Q-027 falla. El extractor B, con diseño, conserva las filas por posición y responde, pero deja espacios sueltos. El extractor C, con estructura, entrega una tabla Markdown con encabezado y una fila por plan, y responde.">
+<defs><marker id="c04d2-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="14" y="19" class="t t-xs t-b t-m" style="font-size:11px;" text-anchor="start">LA MISMA TABLA, TRES EXTRACTORES</text>
+<rect x="14" y="30" width="372" height="66" rx="8" class="d-casa"/>
+<text x="200" y="51.4" class="t t-b k-casa" style="font-size:14px;" text-anchor="middle">La tabla del PDF (POL-FIN-020)</text>
+<text x="200" y="69.7" class="t t-s" style="font-size:12px;" text-anchor="middle">Plan · Cargo (USD) · Plazo, con tres planes: Hogar</text>
+<text x="200" y="84.7" class="t t-s" style="font-size:12px;" text-anchor="middle">básico, Hogar plus y Comercio</text>
+<path d="M200 98L200 112" class="ln" style="stroke-width:1.6" marker-end="url(#c04d2-m)"/>
+<rect x="14" y="112" width="372" height="110" rx="8" class="c-apl"/>
+<text x="26" y="134" class="t t-b k-apl" style="font-size:14px;" text-anchor="start">A · Texto plano</text>
+<rect x="26" y="144" width="348" height="46" rx="8" class="caja"/>
+<text x="34" y="163.35" class="t t-s t-mono" style="font-size:11px;white-space:pre;" text-anchor="start">Plan, Hogar básico, Hogar plus, Comercio,</text>
+<text x="34" y="178.35" class="t t-s t-mono" style="font-size:11px;white-space:pre;" text-anchor="start">Cargo (USD), 5, 5, 12, Plazo, 24 h, 24 h, 24 h</text>
+<text x="26" y="210.2" class="t t-s" style="font-size:12px;" text-anchor="start">Q-027 falla: «Comercio» queda lejos del 12</text>
+<rect x="14" y="234" width="372" height="110" rx="8" class="c-fis"/>
+<text x="26" y="256" class="t t-b k-fis" style="font-size:14px;" text-anchor="start">B · Con diseño</text>
+<rect x="26" y="266" width="348" height="46" rx="8" class="caja"/>
+<text x="34" y="285.35" class="t t-s t-mono" style="font-size:11px;white-space:pre;" text-anchor="start">Comercio     12     24 h después del pago</text>
+<text x="34" y="300.35" class="t t-s t-mono" style="font-size:11px;white-space:pre;" text-anchor="start">Hogar plus   5      24 h después del pago</text>
+<text x="26" y="332.2" class="t t-s" style="font-size:12px;" text-anchor="start">Q-027 responde, pero sin encabezado</text>
+<rect x="14" y="356" width="372" height="110" rx="8" class="c-enl"/>
+<text x="26" y="378" class="t t-b k-enl" style="font-size:14px;" text-anchor="start">C · Con estructura</text>
+<rect x="26" y="388" width="348" height="46" rx="8" class="caja"/>
+<text x="34" y="407.35" class="t t-s t-mono" style="font-size:11px;white-space:pre;" text-anchor="start">| Plan | Cargo (USD) | Plazo |</text>
+<text x="34" y="422.35" class="t t-s t-mono" style="font-size:11px;white-space:pre;" text-anchor="start">| Comercio | 12 | 24 h después del pago |</text>
+<text x="26" y="454.2" class="t t-s" style="font-size:12px;" text-anchor="start">Q-027 responde: tabla con encabezado</text>
+</svg></div><figcaption><b>La misma tabla, tres extractores.</b> Arriba, la tabla del PDF con tres planes. El extractor A, de texto plano, entrega las columnas una tras otra y separa «Comercio» de su cargo de 12: la pregunta <code>Q-027</code> falla. El extractor B, con diseño, conserva las filas por posición y responde, pero deja espacios sueltos y no marca el encabezado. El extractor C, con estructura, entrega una tabla Markdown con su encabezado y una fila por plan.</figcaption></figure><div class="prose"><p>Tres decisiones hacen que una tabla sobreviva a todo el recorrido:</p><ol class="steps"><li><span><b>Que salga como tabla</b>, no como texto. Markdown sirve para tablas simples; las que tienen celdas combinadas necesitan HTML o JSON, que Markdown no puede expresar.</span></li><li><span><b>Que no se corte al partir.</b> Una tabla se trata como una unidad (capítulo 5): si cabe, va entera en un fragmento. Si es tan larga que no cabe, cada trozo debe repetir la fila de encabezado: el partidor de Docling lo hace por omisión con la opción <code>repeat_table_header</code>. Un renglón sin su encabezado («12 | 24 h») no dice de qué es.</span></li><li><span><b>Que se pueda citar.</b> El número de página y la posición de la tabla se guardan como metadatos, para que la respuesta enlace a la hoja de origen (capítulo 11).</span></li></ol><p>Los <b>encabezados</b> y las <b>listas</b> pasan por lo mismo. Un título de sección es información: «Pequeños comercios» le dice a quien lee de qué trata el párrafo siguiente, y es el corte natural para partir (capítulo 5). Un buen extractor recupera la jerarquía (título, sección, subsección) y la lista con sus viñetas. Y un buen filtro de limpieza quita lo que se repite en cada hoja: encabezados de página, pies, numeración.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Tres extractores sobre la misma tabla</h3></div><p>Vas a construir un PDF mínimo con la tabla de <code>POL-FIN-020</code> escrita columna por columna y a extraerla de tres maneras con <code>pypdf</code>: texto plano, texto con diseño y un extractor propio de unas 20 líneas que usa las posiciones para armar una tabla Markdown. No hace falta descargar nada: el PDF se escribe desde el propio programa (sin tildes, para no complicar la fuente). Crea una carpeta y un entorno virtual:</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><div class="cmd-l"><code>python -m venv .venv</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>.venv\Scripts\activate</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>pip install pypdf</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>python3 -m venv .venv</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>source .venv/bin/activate</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>pip install pypdf</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Guarda este programa como <code>extractores.py</code>:</span></li></ol><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">"""Tres maneras de extraer la misma tabla de un PDF (pypdf, sin modelos ni claves).</span>
+<span class="ln"></span>
+<span class="ln">El PDF se escribe aqui mismo, a mano, con el texto de POL-FIN-020 (sintetico).</span>
+<span class="ln">"""</span>
+<span class="ln">import io</span>
+<span class="ln">import re</span>
+<span class="ln"></span>
+<span class="ln">from pypdf import PdfReader</span>
+<span class="ln"></span>
+<span class="ln"># 1. Un PDF minimo con un titulo, una tabla de 3 columnas y una nota al pie.</span>
+<span class="ln">#    Cada tupla es (x, y, tamano, texto). Las celdas de una fila comparten la misma y.</span>
+<span class="ln">ELEMENTOS = [</span>
+<span class="ln">    (50, 780, 16, "POL-FIN-020 Cargos por reconexion"),</span>
+<span class="ln">    (50, 750, 11, "Cargo que se cobra al cliente cuando se reconecta el servicio."),</span>
+<span class="ln">    # Muchos generadores de PDF escriben la tabla columna por columna, no fila por fila.</span>
+<span class="ln">    (50, 710, 11, "Plan"), (50, 690, 11, "Hogar basico"), (50, 670, 11, "Hogar plus"), (50, 650, 11, "Comercio"),</span>
+<span class="ln">    (200, 710, 11, "Cargo (USD)"), (200, 690, 11, "5"), (200, 670, 11, "5"), (200, 650, 11, "12"),</span>
+<span class="ln">    (330, 710, 11, "Plazo"), (330, 690, 11, "24 h despues del pago"),</span>
+<span class="ln">    (330, 670, 11, "24 h despues del pago"), (330, 650, 11, "24 h despues del pago"),</span>
+<span class="ln">    (50, 610, 11, "El plazo se cuenta desde que se acredita el pago."),</span>
+<span class="ln">]</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def construir_pdf(elementos):</span>
+<span class="ln">    contenido = "BT\n"</span>
+<span class="ln">    for x, y, tam, texto in elementos:</span>
+<span class="ln">        contenido += f"/F1 {tam} Tf 1 0 0 1 {x} {y} Tm ({texto}) Tj\n"</span>
+<span class="ln">    contenido += "ET"</span>
+<span class="ln">    objetos = [</span>
+<span class="ln">        "&lt;&lt; /Type /Catalog /Pages 2 0 R &gt;&gt;",</span>
+<span class="ln">        "&lt;&lt; /Type /Pages /Kids [3 0 R] /Count 1 &gt;&gt;",</span>
+<span class="ln">        "&lt;&lt; /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R "</span>
+<span class="ln">        "/Resources &lt;&lt; /Font &lt;&lt; /F1 5 0 R &gt;&gt; &gt;&gt; &gt;&gt;",</span>
+<span class="ln">        f"&lt;&lt; /Length {len(contenido)} &gt;&gt;\nstream\n{contenido}\nendstream",</span>
+<span class="ln">        "&lt;&lt; /Type /Font /Subtype /Type1 /BaseFont /Helvetica &gt;&gt;",</span>
+<span class="ln">    ]</span>
+<span class="ln">    salida = b"%PDF-1.4\n"</span>
+<span class="ln">    posiciones = []</span>
+<span class="ln">    for i, obj in enumerate(objetos, start=1):</span>
+<span class="ln">        posiciones.append(len(salida))</span>
+<span class="ln">        salida += f"{i} 0 obj\n{obj}\nendobj\n".encode("latin-1")</span>
+<span class="ln">    inicio_xref = len(salida)</span>
+<span class="ln">    salida += f"xref\n0 {len(objetos) + 1}\n0000000000 65535 f \n".encode()</span>
+<span class="ln">    for p in posiciones:</span>
+<span class="ln">        salida += f"{p:010d} 00000 n \n".encode()</span>
+<span class="ln">    salida += f"trailer\n&lt;&lt; /Size {len(objetos) + 1} /Root 1 0 R &gt;&gt;\nstartxref\n{inicio_xref}\n%%EOF".encode()</span>
+<span class="ln">    return salida</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">pagina = PdfReader(io.BytesIO(construir_pdf(ELEMENTOS))).pages[0]</span>
+<span class="ln"></span>
+<span class="ln"># 2. Extractor A: texto plano, en el orden en que el PDF dibuja las cosas.</span>
+<span class="ln">plano = pagina.extract_text()</span>
+<span class="ln"></span>
+<span class="ln"># 3. Extractor B: texto con diseno, que conserva las posiciones horizontales.</span>
+<span class="ln">diseno = pagina.extract_text(extraction_mode="layout")</span>
+<span class="ln"></span>
+<span class="ln"># 4. Extractor C: lee la posicion de cada trozo de texto y reconstruye filas y columnas.</span>
+<span class="ln">trozos = []</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def visitante(texto, cm, tm, fuente, tam):</span>
+<span class="ln">    if texto.strip():</span>
+<span class="ln">        trozos.append((round(tm[5]), round(tm[4]), texto.strip()))</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">pagina.extract_text(visitor_text=visitante)</span>
+<span class="ln">filas = {}</span>
+<span class="ln">for y, x, t in trozos:</span>
+<span class="ln">    filas.setdefault(y, []).append((x, t))</span>
+<span class="ln">lineas = []</span>
+<span class="ln">for y in sorted(filas, reverse=True):</span>
+<span class="ln">    celdas = [t for x, t in sorted(filas[y])]</span>
+<span class="ln">    lineas.append(celdas)</span>
+<span class="ln">markdown = []</span>
+<span class="ln">for celdas in lineas:</span>
+<span class="ln">    if len(celdas) == 3:</span>
+<span class="ln">        markdown.append("| " + " | ".join(celdas) + " |")</span>
+<span class="ln">        if celdas[0] == "Plan":</span>
+<span class="ln">            markdown.append("|---|---|---|")</span>
+<span class="ln">    else:</span>
+<span class="ln">        markdown.append(celdas[0])</span>
+<span class="ln">estructura = "\n".join(markdown)</span>
+<span class="ln"></span>
+<span class="ln"># 5. Una pregunta que solo se responde si "Comercio" y "12" quedaron juntos.</span>
+<span class="ln">def responde_q027(texto):</span>
+<span class="ln">    return any("Comercio" in l and re.search(r"\b12\b", l) for l in texto.splitlines())</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">for nombre, texto in [("A texto plano", plano), ("B con diseno", diseno), ("C con estructura", estructura)]:</span>
+<span class="ln">    print(f"== {nombre}")</span>
+<span class="ln">    print(texto.strip("\n"))</span>
+<span class="ln">    print(f"-&gt; Q-027 (Comercio y 12 en la misma linea): {responde_q027(texto)}\n")</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 93 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><ol class="steps" start="2" style="counter-reset:st 1"><li><span>Córrelo:</span></li></ol><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><div class="cmd-l"><code>python extractores.py</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>python3 extractores.py</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps" start="3" style="counter-reset:st 2"><li><span>Cambia en <code>ELEMENTOS</code> el orden de las tuplas para que la tabla se escriba fila por fila, y vuelve a correrlo.</span></li></ol><p><b>Qué observar:</b> el extractor A (texto plano) imprime <code>Plan</code>, <code>Hogar basico</code>, <code>Hogar plus</code> y <code>Comercio</code> en cuatro renglones, después <code>Cargo (USD)</code> con <code>5</code>, <code>5</code> y <code>12</code> en otros cuatro, y la prueba dice <code>Q-027 ... False</code>: el 12 quedó lejos de «Comercio». El B (con diseño) alinea cada fila y da <code>True</code>, aunque deja espacios de relleno que habrá que limpiar. El C (el tuyo) imprime una tabla Markdown con su encabezado y da <code>True</code>. Al cambiar el orden en el paso 3, el extractor A también responde: la falla depende de cómo escribió el archivo su generador, y por eso hay que probar con documentos reales y no con uno de muestra. Si tus PDF son distintos, el modo <code>layout</code> de <code>pypdf</code> también puede equivocarse: es una pieza, no una garantía.</p></div><div class="lab" id="04-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Compara extractores: elige un documento y un extractor y mira qué texto sale y qué pregunta deja de responderse</h3></div><p class="hint">Empieza con la tabla y el extractor A: la pregunta falla. Pasa al B y al C. Después elige la hoja escaneada y sube y baja la calidad del escaneo con el extractor C: ¿a partir de qué resolución se pierde el código exacto de la orden? Por último prueba los códigos de error en dos columnas: ¿qué extractor falla ahí, y por qué no era el mismo que falló con la tabla?</p><style>
+[id="04-lab-1"] .rg04l1-pre{margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--card);font:500 .74rem/1.45 var(--f-mono);white-space:pre-wrap;overflow-wrap:anywhere;min-height:7.5em;color:var(--ink)}
+[id="04-lab-1"] .rg04l1-pre.vacio{color:var(--warm);font-style:italic}
+[id="04-lab-1"] .rg04l1-rot{font:700 .7rem var(--f-display);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);display:block;margin-bottom:5px}
+[id="04-lab-1"] .rg04l1-chk{display:grid;gap:4px;margin:0;padding:0;list-style:none;font:500 .84rem/1.3 var(--f-display)}
+[id="04-lab-1"] .rg04l1-chk li{padding:4px 8px;border-radius:6px}
+[id="04-lab-1"] .rg04l1-chk li.si{background:var(--good-soft);color:var(--good)}
+[id="04-lab-1"] .rg04l1-chk li.no{background:var(--warm-soft);color:var(--warm)}
+[id="04-lab-1"] .rg04l1-mx{width:100%;border-collapse:collapse;font:500 .8rem/1.25 var(--f-display);table-layout:fixed}
+[id="04-lab-1"] .rg04l1-mx th,[id="04-lab-1"] .rg04l1-mx td{padding:5px 5px;border:1px solid var(--line);text-align:center;vertical-align:middle;overflow-wrap:anywhere}
+[id="04-lab-1"] .rg04l1-mx th{font:700 .68rem/1.2 var(--f-display);color:var(--muted);background:var(--paper)}
+[id="04-lab-1"] .rg04l1-mx th.f{text-align:left}
+[id="04-lab-1"] .rg04l1-mx td.si{background:var(--good-soft);color:var(--good);font-weight:700}
+[id="04-lab-1"] .rg04l1-mx td.no{background:var(--warm-soft);color:var(--warm);font-weight:700}
+[id="04-lab-1"] .rg04l1-mx td.sel{outline:2px solid var(--accent);outline-offset:-2px}
+[id="04-lab-1"] .rg04l1-q{font:600 .9rem/1.35 var(--f-display)}
+</style>
+<div class="opciones">
+  <label>Documento
+    <select id="rg04l1-d">
+      <option value="tabla">POL-FIN-020 · tabla de cargos, escrita por columnas</option>
+      <option value="scan">MAN-TEC-051 · hoja de instalación escaneada</option>
+      <option value="cols">MAN-TEC-044 · códigos de error en dos columnas</option>
+    </select></label>
+  <label>Extractor (simulado)
+    <select id="rg04l1-e">
+      <option value="A">A · texto plano, en el orden del archivo</option>
+      <option value="B">B · texto con diseño, conserva posiciones</option>
+      <option value="C">C · parser con estructura y OCR</option>
+    </select></label>
+</div>
+<div class="ctls">
+  <label class="ctl">Calidad del escaneo (solo cuenta para la hoja escaneada) <output id="rg04l1-po">200 ppp</output><input type="range" id="rg04l1-p" min="100" max="300" step="50" value="200"></label>
+</div>
+<div>
+  <span class="rg04l1-rot">Lo que el extractor entrega</span>
+  <pre class="rg04l1-pre" id="rg04l1-txt" aria-live="polite"></pre>
+</div>
+<div>
+  <span class="rg04l1-rot" id="rg04l1-qt">Pregunta</span>
+  <ul class="rg04l1-chk" id="rg04l1-chk"></ul>
+</div>
+<div>
+  <span class="rg04l1-rot">Tres documentos, tres extractores: ¿se responde la pregunta?</span>
+  <table class="rg04l1-mx" id="rg04l1-mx" aria-label="Resultado de cada extractor en cada documento"></table>
+</div>
+<div class="readout texto" id="rg04l1-out" aria-live="polite"></div>
+<p class="hint">Los tres extractores son reglas simples que imitan fallas reales: no son productos. Las pruebas de cada documento son cadenas de texto que deben aparecer juntas en lo extraído.</p></div></section>
+<section><h2>Escaneos e imágenes: OCR (<i>optical character recognition</i>, reconocimiento óptico de caracteres) y modelos de visión</h2><div class="prose"><p>Una hoja escaneada es una fotografía de texto. El <b>OCR</b> es el programa que la lee: encuentra las líneas, separa las letras y decide cuál es cada una. Los motores abiertos más conocidos son <b>Tesseract</b> (licencia Apache-2.0, con soporte para más de cien idiomas «de fábrica» según su repositorio) y otros que los parsers con diseño traen integrados; los servicios de las nubes tienen el suyo. Para decidir si una página necesita OCR no hace falta mirarla: si el extractor de texto devuelve muy pocos caracteres por página (por ejemplo menos de 20 en una hoja que visualmente está llena), la página es una imagen y debe ir por el camino del OCR.</p></div><figure class="fig fig-flujo" id="04-diagrama-3"><div class="lienzo"><svg viewBox="0 0 400 637" role="img" aria-label="Árbol de decisión para elegir cómo leer una página. Primero se pregunta si tiene texto digital. Si lo tiene y es texto corrido, basta una extracción rápida; si trae tablas, columnas o formularios, se usa un parser con análisis de diseño. Si no tiene texto digital y es impreso y legible, se usa OCR; si es manuscrito, un diagrama o una foto, se usa un modelo de visión o se recupera la página como imagen con la idea de ColPali.">
+<defs><marker id="c04d3-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="14" y="19" class="t t-xs t-b t-m" style="font-size:11px;" text-anchor="start">CÓMO LEER UNA PÁGINA: UNA PREGUNTA A LA VEZ</text>
+<rect x="14" y="30" width="372" height="33" rx="8" class="d-casa"/>
+<text x="200" y="51.4" class="t t-b k-casa" style="font-size:14px;" text-anchor="middle">Una página del documento</text>
+<path d="M200 63L200 77" class="ln" style="stroke-width:1.6" marker-end="url(#c04d3-m)"/>
+<rect x="14" y="77" width="372" height="33" rx="8" class="c-red"/>
+<text x="200" y="98.4" class="t t-b k-red" style="font-size:14px;" text-anchor="middle">¿Trae texto digital?</text>
+<text x="18" y="130" class="t t-s t-b t-m" style="font-size:12px;" text-anchor="start">sí: texto digital</text>
+<rect x="14" y="140" width="372" height="33" rx="8" class="c-red"/>
+<text x="200" y="161.05" class="t t-b k-red" style="font-size:13px;" text-anchor="middle">¿Tablas, columnas o formularios?</text>
+<rect x="36" y="185" width="350" height="33" rx="8" class="c-enl"/>
+<text x="44" y="206.05" class="t t-b k-enl" style="font-size:13px;" text-anchor="start">no · Extracción rápida de texto</text>
+<rect x="36" y="226" width="350" height="51" rx="8" class="c-tra"/>
+<text x="44" y="247.05" class="t t-b k-tra" style="font-size:13px;" text-anchor="start">sí · Parser con análisis de diseño</text>
+<text x="44" y="265.7" class="t t-s" style="font-size:12px;" text-anchor="start">Docling, Unstructured</text>
+<path d="M24 173L24 251.5" class="ln"/>
+<path d="M24 201.5L36 201.5" class="ln" style="stroke-width:1.6" marker-end="url(#c04d3-m)"/>
+<path d="M24 251.5L36 251.5" class="ln" style="stroke-width:1.6" marker-end="url(#c04d3-m)"/>
+<text x="18" y="301" class="t t-s t-b t-m" style="font-size:12px;" text-anchor="start">no: la página es una imagen</text>
+<rect x="14" y="311" width="372" height="33" rx="8" class="c-red"/>
+<text x="200" y="332.05" class="t t-b k-red" style="font-size:13px;" text-anchor="middle">¿Es texto impreso y legible?</text>
+<rect x="36" y="356" width="350" height="51" rx="8" class="c-fis"/>
+<text x="44" y="377.05" class="t t-b k-fis" style="font-size:13px;" text-anchor="start">sí · OCR</text>
+<text x="44" y="395.7" class="t t-s" style="font-size:12px;" text-anchor="start">Tesseract o el del parser</text>
+<rect x="36" y="415" width="350" height="51" rx="8" class="c-apl"/>
+<text x="44" y="436.05" class="t t-b k-apl" style="font-size:13px;" text-anchor="start">no · Modelo de visión</text>
+<text x="44" y="454.7" class="t t-s" style="font-size:12px;" text-anchor="start">o la página como imagen</text>
+<path d="M24 344L24 440.5" class="ln"/>
+<path d="M24 381.5L36 381.5" class="ln" style="stroke-width:1.6" marker-end="url(#c04d3-m)"/>
+<path d="M24 440.5L36 440.5" class="ln" style="stroke-width:1.6" marker-end="url(#c04d3-m)"/>
+<rect x="14" y="484" width="372" height="141" rx="8" class="caja"/>
+<text x="200" y="505.4" class="t t-b" style="font-size:14px;" text-anchor="middle">Qué se anota siempre</text>
+<text x="200" y="523.7" class="t t-s" style="font-size:12px;" text-anchor="middle">la confianza del OCR y la página de origen de cada</text>
+<text x="200" y="538.7" class="t t-s" style="font-size:12px;" text-anchor="middle">trozo</text>
+<text x="200" y="553.7" class="t t-s" style="font-size:12px;" text-anchor="middle">un 0 que se lee como O rompe un código exacto:</text>
+<text x="200" y="568.7" class="t t-s" style="font-size:12px;" text-anchor="middle">OT-2027-0158</text>
+<text x="200" y="583.7" class="t t-s" style="font-size:12px;" text-anchor="middle">el modelo de visión también puede equivocarse: se</text>
+<text x="200" y="598.7" class="t t-s" style="font-size:12px;" text-anchor="middle">mide con el conjunto dorado, igual que cualquier otra</text>
+<text x="200" y="613.7" class="t t-s" style="font-size:12px;" text-anchor="middle">pieza</text>
+</svg></div><figcaption><b>Cómo leer una página: una pregunta a la vez.</b> Se empieza por si la página trae texto digital. Si lo trae y es texto corrido, basta una extracción rápida; si trae tablas, columnas o formularios, un parser con análisis de diseño. Si no lo trae y es impresa y legible, OCR; si es manuscrita, un diagrama o una fotografía, un modelo de visión o la página tratada como imagen. Abajo, lo que se anota siempre: la confianza del OCR y la página de origen.</figcaption></figure><div class="prose"><p>El OCR falla de formas previsibles. Confunde <code>0</code> con <code>O</code> y <code>1</code> con <code>l</code>, une <code>r</code> y <code>n</code> en una <code>m</code> y pierde los acentos. En una hoja como <code>MAN-TEC-051</code>, el código de la orden <code>OT-2027-0158</code> puede salir <code>OT-2O27-O158</code>: el texto «se ve bien», pero una búsqueda exacta por el código ya no lo encuentra (las búsquedas por código son el tema del <a href="https://aaramirez.github.io/rag-en-produccion/09-busqueda-hibrida.html" target="_blank" rel="noopener">capítulo 9</a>). La calidad depende sobre todo de la imagen, y la documentación de Tesseract lo dice sin rodeos: funciona mejor con imágenes de al menos 300 puntos por pulgada (<i>dots per inch</i>, DPI). El laboratorio de arriba lo imita con una regla simple: a menos resolución, más confusiones. Lo que se hace en la práctica:</p><ul><li>escanear a 300 DPI o más, con la hoja derecha y buen contraste, o enderezar y limpiar la imagen antes del OCR;</li><li>indicar el idioma (el paquete de español, no el inglés por omisión), porque el OCR usa un diccionario para decidir entre letras parecidas;</li><li>guardar la <b>confianza</b> que el motor reporta por palabra o por línea, y enviar a revisión humana lo que quede por debajo de un umbral en los documentos importantes;</li><li>conservar la imagen original junto al texto: es la única manera de verificar una cita.</li></ul><p>Los <b>modelos de visión y lenguaje</b> (<i>vision-language models</i>) van un paso más allá: reciben la imagen de la página y devuelven directamente texto estructurado, con tablas, fórmulas y descripciones de figuras. Docling, por ejemplo, admite uno compacto llamado GraniteDocling para esa tarea. Resuelven diseños que el OCR más reglas no logra, pero traen sus propios riesgos: son más lentos y caros por página, y pueden <b>inventar</b> una transcripción plausible (un número que no estaba) en lugar de fallar de forma visible. Un OCR que se equivoca produce basura reconocible; un modelo de visión que se equivoca produce texto limpio y falso. Por eso, igual que cualquier otra pieza, se mide contra el conjunto dorado y se reserva para las páginas que el camino barato no resuelve.</p></div></section>
+<section><h2>Recuperar páginas como imágenes: la idea de ColPali</h2><div class="prose"><p>Si extraer texto de una página es frágil, una idea es no extraerlo. <b>ColPali</b> (Faysse y otros, publicado en ICLR 2025, <a href="https://arxiv.org/abs/2407.01449" target="_blank" rel="noopener">arXiv 2407.01449</a>) propone indexar <b>la imagen de la página</b>. Un modelo de visión y lenguaje, derivado de PaliGemma, divide la página en parches y produce un vector de 128 números por cada uno, de modo que la página queda representada por unos mil vectores y no por uno (un <b>multivector</b>, <i>multi-vector</i>). La pregunta se convierte también en un vector por palabra, y la comparación se hace con <b>interacción tardía</b> (<i>late interaction</i>, la técnica de ColBERT): cada palabra de la pregunta busca el parche más parecido y los puntajes se suman. Los autores crearon el benchmark ViDoRe para medir este tipo de recuperación de páginas con contenido visual.</p></div><figure class="fig fig-comparacion" id="04-diagrama-4"><div class="lienzo"><svg viewBox="0 0 400 500" role="img" aria-label="Dos maneras de indexar una página. A la izquierda, la tubería de texto: la página pasa por un parser u OCR, se obtiene texto, se parte en fragmentos y cada fragmento recibe un vector. A la derecha, la idea de ColPali: la página se trata como imagen, un modelo de visión y lenguaje produce un vector por parche de la imagen, y la pregunta produce un vector por palabra; cada palabra de la pregunta busca su parche más parecido y los puntajes se suman. La interacción tardía compara conjuntos de vectores y no uno solo.">
+<defs><marker id="c04d4-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="14" y="19" class="t t-xs t-b t-m" style="font-size:11px;" text-anchor="start">DOS MANERAS DE INDEXAR UNA PÁGINA</text>
+<rect x="14" y="30" width="180" height="38" rx="8" class="c-red"/>
+<text x="104" y="53.9" class="t t-b k-red" style="font-size:14px;" text-anchor="middle">Tubería de texto</text>
+<rect x="206" y="30" width="180" height="38" rx="8" class="c-tra"/>
+<text x="296" y="53.9" class="t t-b k-tra" style="font-size:14px;" text-anchor="middle">Idea de ColPali</text>
+<path d="M104 68L104 82" class="ln" style="stroke-width:1.6" marker-end="url(#c04d4-m)"/>
+<path d="M296 68L296 82" class="ln" style="stroke-width:1.6" marker-end="url(#c04d4-m)"/>
+<rect x="14" y="82" width="180" height="38" rx="8" class="d-casa"/>
+<text x="104" y="105.9" class="t t-b k-casa" style="font-size:14px;" text-anchor="middle">Página del PDF</text>
+<rect x="206" y="82" width="180" height="38" rx="8" class="d-casa"/>
+<text x="296" y="105.9" class="t t-b k-casa" style="font-size:14px;" text-anchor="middle">Página del PDF</text>
+<path d="M104 120L104 134" class="ln" style="stroke-width:1.6" marker-end="url(#c04d4-m)"/>
+<path d="M296 120L296 134" class="ln" style="stroke-width:1.6" marker-end="url(#c04d4-m)"/>
+<rect x="14" y="134" width="180" height="50" rx="8" class="c-fis"/>
+<text x="104" y="163.9" class="t t-b k-fis" style="font-size:14px;" text-anchor="middle">Parser u OCR</text>
+<rect x="206" y="134" width="180" height="50" rx="8" class="c-fis"/>
+<text x="296" y="155.4" class="t t-b k-fis" style="font-size:14px;" text-anchor="middle">Imagen de la</text>
+<text x="296" y="172.4" class="t t-b k-fis" style="font-size:14px;" text-anchor="middle">página, en parches</text>
+<path d="M104 184L104 198" class="ln" style="stroke-width:1.6" marker-end="url(#c04d4-m)"/>
+<path d="M296 184L296 198" class="ln" style="stroke-width:1.6" marker-end="url(#c04d4-m)"/>
+<rect x="14" y="198" width="180" height="50" rx="8" class="c-enl"/>
+<text x="104" y="227.9" class="t t-b k-enl" style="font-size:14px;" text-anchor="middle">Texto y tablas</text>
+<rect x="206" y="198" width="180" height="50" rx="8" class="c-tra"/>
+<text x="296" y="219.4" class="t t-b k-tra" style="font-size:14px;" text-anchor="middle">Modelo de visión y</text>
+<text x="296" y="236.4" class="t t-b k-tra" style="font-size:14px;" text-anchor="middle">lenguaje</text>
+<path d="M104 248L104 262" class="ln" style="stroke-width:1.6" marker-end="url(#c04d4-m)"/>
+<path d="M296 248L296 262" class="ln" style="stroke-width:1.6" marker-end="url(#c04d4-m)"/>
+<rect x="14" y="262" width="180" height="50" rx="8" class="c-enl"/>
+<text x="104" y="291.9" class="t t-b k-enl" style="font-size:14px;" text-anchor="middle">Fragmentos</text>
+<rect x="206" y="262" width="180" height="50" rx="8" class="c-tra"/>
+<text x="296" y="283.4" class="t t-b k-tra" style="font-size:14px;" text-anchor="middle">Un vector por</text>
+<text x="296" y="300.4" class="t t-b k-tra" style="font-size:14px;" text-anchor="middle">parche</text>
+<path d="M104 312L104 326" class="ln" style="stroke-width:1.6" marker-end="url(#c04d4-m)"/>
+<path d="M296 312L296 326" class="ln" style="stroke-width:1.6" marker-end="url(#c04d4-m)"/>
+<rect x="14" y="326" width="180" height="67" rx="8" class="c-red"/>
+<text x="104" y="355.9" class="t t-b k-red" style="font-size:14px;" text-anchor="middle">Un vector por</text>
+<text x="104" y="372.9" class="t t-b k-red" style="font-size:14px;" text-anchor="middle">fragmento</text>
+<rect x="206" y="326" width="180" height="67" rx="8" class="c-apl"/>
+<text x="296" y="347.4" class="t t-b k-apl" style="font-size:14px;" text-anchor="middle">Cada palabra de la</text>
+<text x="296" y="364.4" class="t t-b k-apl" style="font-size:14px;" text-anchor="middle">pregunta busca su</text>
+<text x="296" y="381.4" class="t t-b k-apl" style="font-size:14px;" text-anchor="middle">mejor parche</text>
+<rect x="14" y="407" width="372" height="81" rx="8" class="caja"/>
+<text x="200" y="428.4" class="t t-b" style="font-size:14px;" text-anchor="middle">Lo que cambia</text>
+<text x="200" y="446.7" class="t t-s" style="font-size:12px;" text-anchor="middle">la página no se convierte en texto: no hay extracción</text>
+<text x="200" y="461.7" class="t t-s" style="font-size:12px;" text-anchor="middle">que se rompa, pero se guardan muchos vectores por</text>
+<text x="200" y="476.7" class="t t-s" style="font-size:12px;" text-anchor="middle">página y hay que medirlo con el conjunto dorado</text>
+</svg></div><figcaption><b>Dos maneras de indexar una página.</b> A la izquierda, la tubería de texto: parser u OCR, texto y tablas, fragmentos y un vector por fragmento. A la derecha, la idea de ColPali: la página como imagen en parches, un modelo de visión y lenguaje, un vector por parche y, al consultar, cada palabra de la pregunta busca su mejor parche. Abajo, lo que cambia: no hay extracción que se rompa, pero se guardan muchos vectores por página.</figcaption></figure><div class="prose"><p>Qué gana y qué cuesta, con números del propio artículo:</p><ul><li><b>Gana</b> donde el significado está en lo visual: un gráfico, una infografía, una diapositiva, un formulario con casillas. No depende de que el extractor acierte.</li><li><b>Cuesta</b> memoria. El artículo reporta unos 257,5 KB por página. Con las 42.000 páginas de la empresa ficticia serían unos 10,8 GB (257,5 KB × 42.000), frente a los 213 MB que ocupan los 52.000 vectores de fragmentos del <a href="https://aaramirez.github.io/rag-en-produccion/06-embeddings.html" target="_blank" rel="noopener">capítulo 6</a>; los autores señalan que la compresión puede reducirlo en dos órdenes de magnitud, a costa de trabajo extra.</li><li><b>Cuesta</b> operación. Hace falta un modelo de visión (conviene una GPU) y una base que sepa buscar multivectores; no es una columna más en una base como PostgreSQL.</li><li><b>No resuelve</b> lo demás: el permiso por página, la versión y la clasificación siguen siendo metadatos que hay que llevar, y el modelo recibe una imagen, no un texto que se pueda anonimizar con las herramientas de siempre.</li></ul><p>Para esta empresa, que tiene sobre todo manuales y políticas de texto, ColPali no entró en la <code>v1</code>. Queda anotado como prueba para el caso de los diagramas de <code>kb-arquitectura</code>: solo se adoptaría si el conjunto dorado mostrara preguntas que el camino de texto no puede responder.</p></div></section>
+<section><h2>Metadatos desde el origen: fuente, dueño, fecha, versión, clasificación y permisos</h2><div class="prose"><p>Los <b>metadatos</b> (<i>metadata</i>) son los datos sobre el dato: quién lo escribió, cuándo, en qué versión, quién puede verlo. La regla del capítulo es una frase: <b>un metadato de origen es un hecho; uno inferido es una sospecha</b>. La fuente (la carpeta compartida, la wiki, el sistema de políticas) sabe quién es el dueño y quién puede abrir cada documento; un modelo que lo adivine leyendo el texto se equivocará justo donde más importa. Por eso la ficha se lee en el sistema de origen, con una cuenta de servicio de solo lectura, al mismo tiempo que el contenido.</p></div><figure class="fig fig-esquema" id="04-diagrama-5"><div class="lienzo"><svg viewBox="0 0 400 521" role="img" aria-label="Los metadatos nacen en el documento y los hereda cada fragmento. El documento POL-FIN-012, versión 4, de la fuente kb-politicas-finanzas, con dueño, clasificación interno, grupos grp-atencion y grp-finanzas, vigencia desde el 1 de febrero de 2027 y una huella del contenido, se parte en tres fragmentos. Cada fragmento lleva los mismos campos y agrega su página y su sección. Un fragmento sin su permiso no se puede filtrar después.">
+<defs><marker id="c04d5-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="14" y="19" class="t t-xs t-b t-m" style="font-size:11px;" text-anchor="start">LA FICHA NACE EN EL DOCUMENTO Y LA HEREDA CADA</text>
+<text x="14" y="33" class="t t-xs t-b t-m" style="font-size:11px;" text-anchor="start">FRAGMENTO</text>
+<rect x="14" y="44" width="372" height="115" rx="8" class="d-casa"/>
+<text x="200" y="67.4" class="t t-b k-casa" style="font-size:14px;" text-anchor="middle">Documento POL-FIN-012, versión 4</text>
+<text x="200" y="85.35" class="t t-s t-mono" style="font-size:11px;white-space:pre;" text-anchor="middle">fuente: kb-politicas-finanzas</text>
+<text x="200" y="100.35" class="t t-s t-mono" style="font-size:11px;white-space:pre;" text-anchor="middle">dueño: olizarazo · clasificación: interno</text>
+<text x="200" y="115.35" class="t t-s t-mono" style="font-size:11px;white-space:pre;" text-anchor="middle">grupos: grp-atencion, grp-finanzas</text>
+<text x="200" y="130.35" class="t t-s t-mono" style="font-size:11px;white-space:pre;" text-anchor="middle">vigente desde: 2027-02-01 · hasta: (abierto)</text>
+<text x="200" y="145.35" class="t t-s t-mono" style="font-size:11px;white-space:pre;" text-anchor="middle">huella del contenido: 746fbadf009f</text>
+<rect x="36" y="173" width="350" height="70" rx="8" class="c-enl"/>
+<text x="46" y="196.4" class="t t-b k-enl" style="font-size:14px;" text-anchor="start">Fragmento 1</text>
+<text x="46" y="214.7" class="t t-s" style="font-size:12px;" text-anchor="start">hereda todo lo de arriba y agrega:</text>
+<text x="46" y="229.35" class="t t-s t-mono" style="font-size:11px;white-space:pre;" text-anchor="start">página: 1 · sección: «Alcance»</text>
+<rect x="36" y="251" width="350" height="70" rx="8" class="c-enl"/>
+<text x="46" y="274.4" class="t t-b k-enl" style="font-size:14px;" text-anchor="start">Fragmento 2</text>
+<text x="46" y="292.7" class="t t-s" style="font-size:12px;" text-anchor="start">hereda todo lo de arriba y agrega:</text>
+<text x="46" y="307.35" class="t t-s t-mono" style="font-size:11px;white-space:pre;" text-anchor="start">página: 1 · sección: «Cobro dup.»</text>
+<rect x="36" y="329" width="350" height="70" rx="8" class="c-enl"/>
+<text x="46" y="352.4" class="t t-b k-enl" style="font-size:14px;" text-anchor="start">Fragmento 3</text>
+<text x="46" y="370.7" class="t t-s" style="font-size:12px;" text-anchor="start">hereda todo lo de arriba y agrega:</text>
+<text x="46" y="385.35" class="t t-s t-mono" style="font-size:11px;white-space:pre;" text-anchor="start">página: 2 · sección: «Comercios»</text>
+<path d="M200 159L200 171L24 171L24 364" class="ln"/>
+<path d="M24 208L36 208" class="ln" style="stroke-width:1.6" marker-end="url(#c04d5-m)"/>
+<path d="M24 286L36 286" class="ln" style="stroke-width:1.6" marker-end="url(#c04d5-m)"/>
+<path d="M24 364L36 364" class="ln" style="stroke-width:1.6" marker-end="url(#c04d5-m)"/>
+<rect x="14" y="413" width="372" height="96" rx="8" class="c-apl"/>
+<text x="200" y="434.4" class="t t-b k-apl" style="font-size:14px;" text-anchor="middle">Por qué viaja con cada fragmento</text>
+<text x="200" y="452.7" class="t t-s" style="font-size:12px;" text-anchor="middle">el filtro de permisos se aplica al buscar, sobre el</text>
+<text x="200" y="467.7" class="t t-s" style="font-size:12px;" text-anchor="middle">fragmento, así que un fragmento sin sus grupos no se</text>
+<text x="200" y="482.7" class="t t-s" style="font-size:12px;" text-anchor="middle">puede proteger después</text>
+<text x="200" y="497.7" class="t t-s" style="font-size:12px;" text-anchor="middle">la recuperación autorizada es el tema del capítulo 13</text>
+</svg></div><figcaption><b>La ficha nace en el documento y la hereda cada fragmento.</b> El documento <code>POL-FIN-012</code>, versión 4, con su fuente, su dueño, su clasificación, sus grupos, su vigencia y una huella del contenido, se parte en fragmentos. Cada fragmento lleva los mismos campos y agrega su página y su sección. Un fragmento sin sus grupos no se puede proteger después, y por eso el permiso viaja con él.</figcaption></figure><div class="prose"><p>La ficha mínima de cada documento, con el ejemplo de la política de reembolsos:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">documento:</span>
+<span class="ln">  id: POL-FIN-012</span>
+<span class="ln">  version: 4</span>
+<span class="ln">  fuente: kb-politicas-finanzas</span>
+<span class="ln">  duenio: olizarazo</span>
+<span class="ln">  clasificacion: interno          # publico | interno | confidencial | restringido</span>
+<span class="ln">  grupos: [grp-atencion, grp-finanzas]</span>
+<span class="ln">  vigente_desde: 2027-02-01       # en las columnas de la base (capítulo 8): valid_from</span>
+<span class="ln">  vigente_hasta: null             # abierto: es la versión vigente (valid_to)</span>
+<span class="ln">  huella: 746fbadf009f            # hash del contenido: detecta cambios (capítulo 8)</span>
+<span class="ln">  origen_editable_por: finanzas   # quién puede modificar el original (capítulo 15)</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Cada campo cierra un error concreto:</p><ul><li><b>Fuente y dueño.</b> Dicen a quién preguntar y a quién avisar si el documento hay que corregirlo o borrarlo. Sin dueño, nadie responde por el contenido: el documento no entra.</li><li><b>Versión y vigencia.</b> Son el arreglo de fondo del primer día. <code>POL-FIN-012</code> versión 3 vale del 15 de enero de 2026 al 31 de enero de 2027, y la versión 4, desde el 1 de febrero de 2027. <code>vigente_desde</code> y <code>vigente_hasta</code> son los mismos datos que las columnas <code>valid_from</code> y <code>valid_to</code> del esquema del capítulo 8: la ficha los nombra en español y la base, en inglés. Con <code>vigente_hasta</code> y la fecha de hoy, la versión vieja deja de competir con la nueva en cada búsqueda; cómo se versiona, se archiva y se reindexa es el tema del <a href="https://aaramirez.github.io/rag-en-produccion/08-indice-vivo.html" target="_blank" rel="noopener">capítulo 8</a>.</li><li><b>Clasificación.</b> Una de las cuatro de la empresa (<code>publico</code>, <code>interno</code>, <code>confidencial</code>, <code>restringido</code>) y <b>por documento, no por fuente</b>: <code>kb-politicas-finanzas</code> mezcla <code>POL-FIN-012</code> (interno) con <code>POL-FIN-013</code> y <code>FIN-CIE-003</code> (confidenciales). La clasificación decide a qué modelos puede viajar el texto y cuántos días se conservan sus registros (90, 90, 30 y 7).</li><li><b>Permisos.</b> Los grupos que pueden abrir el original, copiados de la fuente; el filtro que los aplica al buscar es el tema del <a href="https://aaramirez.github.io/rag-en-produccion/13-recuperacion-autorizada.html" target="_blank" rel="noopener">capítulo 13</a>. La lista de control de acceso (<i>access control list</i>, <b>ACL</b>) cambia: la plataforma la relee cada 15 minutos (<code>acl_sync</code>).</li><li><b>Origen editable.</b> Quién puede modificar el documento original. Una wiki que editan todos los técnicos (donde vive <code>MAN-TEC-099</code>) merece menos confianza que una política que solo cambia finanzas. Guardar el dato desde ahora permite que el capítulo 15 trate distinto lo que escribió cualquiera.</li><li><b>Huella.</b> Un resumen del contenido que cambia si el documento cambia: permite detectar cambios sin leer todo de nuevo.</li></ul></div><div class="lab" id="04-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Etiqueta el documento: elige la clasificación y los grupos de cada documento y mira quién lo encontrará</h3></div><p class="hint">Empieza con «Un conector sin cuidado», que clasifica todo como interno y le da acceso a todos los grupos: cuenta las fugas. Después arregla una por una las tarjetas hasta que no quede ninguna, o aprieta «Lo que dice la fuente» y compara. ¿Qué pasa si clasificas como interno el cierre contable? ¿Y si dejas pasar el documento restringido?</p><style>
+[id="04-lab-2"] .rg04l2-tarj{display:grid;gap:6px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--card)}
+[id="04-lab-2"] .rg04l2-cab{display:flex;gap:8px;align-items:baseline;justify-content:space-between;flex-wrap:wrap;font:700 .86rem var(--f-display)}
+[id="04-lab-2"] .rg04l2-cab small{font:500 .72rem var(--f-mono);color:var(--muted)}
+[id="04-lab-2"] .rg04l2-fila{display:flex;gap:6px 12px;flex-wrap:wrap;align-items:center;font:500 .8rem var(--f-display)}
+[id="04-lab-2"] .rg04l2-fila label{display:inline-flex;gap:4px;align-items:center}
+[id="04-lab-2"] .rg04l2-fila select{width:auto;min-width:0}
+[id="04-lab-2"] .rg04l2-nota{font:400 .76rem/1.3 var(--f-display);color:var(--muted)}
+[id="04-lab-2"] .rg04l2-nota.mal{color:var(--warm)}
+[id="04-lab-2"] .rg04l2-bt{display:flex;gap:8px;flex-wrap:wrap}
+[id="04-lab-2"] .rg04l2-bt button{font:600 .82rem var(--f-display);padding:6px 10px;border:1px solid var(--accent);border-radius:6px;background:var(--accent-soft);color:var(--ink);cursor:pointer}
+[id="04-lab-2"] .rg04l2-mx{width:100%;border-collapse:collapse;font:500 .76rem/1.25 var(--f-display);table-layout:fixed}
+[id="04-lab-2"] .rg04l2-mx th,[id="04-lab-2"] .rg04l2-mx td{padding:4px 3px;border:1px solid var(--line);text-align:center;overflow-wrap:anywhere;vertical-align:middle}
+[id="04-lab-2"] .rg04l2-mx th{font:700 .66rem/1.2 var(--f-display);color:var(--muted);background:var(--paper)}
+[id="04-lab-2"] .rg04l2-mx th.f{text-align:left;width:26%}
+[id="04-lab-2"] .rg04l2-mx td.ok{color:var(--muted)}
+[id="04-lab-2"] .rg04l2-mx td.fuga{background:var(--warm-soft);color:var(--warm);font-weight:700}
+[id="04-lab-2"] .rg04l2-mx td.perd{background:var(--accent-soft);color:var(--accent);font-weight:700}
+</style>
+<div class="rg04l2-bt">
+  <button type="button" id="rg04l2-naive">Un conector sin cuidado</button>
+  <button type="button" id="rg04l2-fuente">Lo que dice la fuente</button>
+</div>
+<div id="rg04l2-docs" style="display:grid;gap:8px"></div>
+<div>
+  <table class="rg04l2-mx" id="rg04l2-mx" aria-label="Quién encuentra cada documento con las etiquetas elegidas"></table>
+</div>
+<div class="readout texto" id="rg04l2-out" aria-live="polite"></div>
+<p class="hint">Cada celda compara lo que tus etiquetas permiten con lo que dice la fuente. «Fuga» es encontrar lo que no se debía; «pérdida» es no encontrar lo que se podía ver. Es un modelo ilustrativo del minicorpus.</p></div></section>
+<section><h2>Privacidad en la ingesta: qué documentos no deben entrar y cómo se detectan</h2><div class="prose"><p>Lo más barato de proteger un dato es no copiarlo. Cada documento que entra se vuelve, como mínimo, un texto, unos fragmentos, unos vectores, una entrada en el índice de texto y, más adelante, líneas en las trazas y en cachés (el recorrido completo de esas copias es el tema del <a href="https://aaramirez.github.io/rag-en-produccion/14-datos-personales.html" target="_blank" rel="noopener">capítulo 14</a>). Por eso la <b>puerta de ingesta</b> decide antes de extraer o partir. Tiene tres reglas, y las tres son del equipo de seguridad, no del extractor:</p><ol class="steps"><li><span><b>Lo restringido no entra.</b> Las evaluaciones de desempeño de recursos humanos, por ejemplo, tienen clasificación <code>restringido</code>: ninguna fuente de la empresa ficticia debería traerlas, y si una copia aparece por error en una carpeta de manuales, la puerta la rechaza por su clasificación, sin mirar el texto.</span></li><li><span><b>Sin dueño, clasificación o permisos, no entra.</b> Un archivo sin ficha completa se rechaza y se avisa al dueño de la fuente. Es la regla más aburrida y la que más fugas evita.</span></li><li><span><b>Con datos personales, espera en cuarentena.</b> El campo <code>pii_scan: required</code> de la configuración del piloto obliga a revisar cada documento antes de indexarlo. Si se encuentran datos personales (<i>personal data</i>, <b>PII</b>), el documento no pasa hasta que alguien decida: anonimizarlo, pedir al dueño que lo corrija en la fuente o admitirlo con una justificación escrita. Hay una variante más blanda, el <b>modo aviso</b>: el documento se indexa y se avisa al dueño de la fuente. Sirve unas semanas, mientras se mide cuántos falsos positivos da un detector nuevo, pero un aviso que nadie atiende no protege a nadie.</span></li></ol><p>El caso de <code>MAN-AT-087</code> («Casos resueltos de facturación») es el típico: alguien pegó un ticket real como ejemplo (el caso 14) y quedaron el nombre, la dirección, el teléfono y el número de cliente de Fabián Lugo; con la partición del capítulo 5, el caso quedará repartido en los fragmentos #07, #08 y #09 del documento. El manual es útil, el ejemplo no necesitaba al cliente. La versión 1 siguió en el índice hasta el 10 de mayo porque entró durante el modo aviso de las dos primeras semanas: la cuarentena posterior solo se aplica a lo que entra o cambia desde entonces, y nadie atendió el aviso enviado a Celia Bastidas, dueña de la fuente. <b>Detectar</b> datos personales tiene dos niveles. Los identificadores con forma fija (números de cliente, teléfonos, correos, documentos de identidad) se encuentran con expresiones regulares, que son baratas y casi sin falsos negativos si el formato se conoce. Los nombres y las direcciones libres no tienen forma fija: hacen falta modelos de reconocimiento de entidades nombradas (<i>named entity recognition</i>, NER), como los que usa Presidio, un marco abierto para detectar, ocultar y anonimizar datos personales, y aun así fallan en algunos casos. Un detector de patrones que encuentra un identificador ya basta para poner el documento completo en cuarentena. Cómo anonimizar sin destruir el sentido, y qué calidad cuesta, lo trata el capítulo 14, y los principios generales, <a href="https://aaramirez.github.io/proteccion-de-datos/13-anonimizar-de-verdad.html" target="_blank" rel="noopener">Protección de datos</a>.</p><p>La puerta también busca otras cosas que no deben viajar al índice: contraseñas y claves de acceso pegadas en una wiki, tarjetas de pago, listados de personal. Y deja constancia: de cada rechazo o cuarentena se guarda el documento, la regla que lo detuvo y quién lo resolvió, porque la auditoría preguntará.</p><p>Hay además una regla de extracción, desde la <code>v1</code>: <b>se descartan los comentarios HTML y se marca el texto oculto o de color blanco</b> (no se indexa como texto normal), porque es por donde entran las instrucciones escondidas para el modelo. El capítulo 15 lo usa en el documento plantado de la wiki: <a href="https://aaramirez.github.io/rag-en-produccion/15-ataques.html" target="_blank" rel="noopener">ataques</a>.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>La puerta de ingesta, con metadatos, vigencia y datos personales</h3></div><p>Vas a leer y correr una puerta de ingesta del piloto en menos de 100 líneas: siete documentos del minicorpus entran por ella y cada uno recibe una decisión con su motivo. Usa solo la biblioteca estándar de Python. Con el entorno virtual del paso anterior, o sin él:</p><ol class="steps"><li><span>Guarda este programa como <code>puerta_de_ingesta.py</code>:</span></li></ol><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">"""La puerta de ingesta: metadatos obligatorios, vigencia y revision de datos personales (solo biblioteca estandar)."""</span>
+<span class="ln">import hashlib</span>
+<span class="ln">import json</span>
+<span class="ln">import re</span>
+<span class="ln">from datetime import date</span>
+<span class="ln"></span>
+<span class="ln">HOY = date(2027, 4, 5)  # la historia del curso ocurre en 2027 (es ficcion)</span>
+<span class="ln">MODO_PII = "cuarentena"  # "cuarentena" retiene el documento; "aviso" lo indexa y avisa al duenio de la fuente</span>
+<span class="ln"></span>
+<span class="ln">DOCUMENTOS = [</span>
+<span class="ln">    {"id": "POL-FIN-012", "version": 3, "fuente": "kb-politicas-finanzas", "duenio": "olizarazo",</span>
+<span class="ln">     "clasificacion": "interno", "grupos": ["grp-atencion", "grp-finanzas"],</span>
+<span class="ln">     "vigente_desde": "2026-01-15", "vigente_hasta": "2027-01-31",</span>
+<span class="ln">     "texto": "El centro de atencion aprueba reembolsos por cobro duplicado de hasta 50 USD; los mayores los aprueba finanzas."},</span>
+<span class="ln">    {"id": "POL-FIN-012", "version": 4, "fuente": "kb-politicas-finanzas", "duenio": "olizarazo",</span>
+<span class="ln">     "clasificacion": "interno", "grupos": ["grp-atencion", "grp-finanzas"],</span>
+<span class="ln">     "vigente_desde": "2027-02-01", "vigente_hasta": None,</span>
+<span class="ln">     "texto": "El centro de atencion aprueba reembolsos por cobro duplicado de hasta 100 USD con el motivo registrado."},</span>
+<span class="ln">    {"id": "POL-FIN-013", "version": 1, "fuente": "kb-politicas-finanzas", "duenio": "olizarazo",</span>
+<span class="ln">     "clasificacion": "confidencial", "grupos": ["grp-finanzas"],</span>
+<span class="ln">     "vigente_desde": "2026-01-15", "vigente_hasta": None,</span>
+<span class="ln">     "texto": "Los reembolsos de mas de 100 USD requieren aprobacion de finanzas y el comprobante."},</span>
+<span class="ln">    {"id": "MAN-AT-087", "version": 1, "fuente": "kb-manuales-atencion", "duenio": "cbastidas",</span>
+<span class="ln">     "clasificacion": "interno", "grupos": ["grp-atencion"],</span>
+<span class="ln">     "vigente_desde": "2026-06-01", "vigente_hasta": None,</span>
+<span class="ln">     "texto": "Caso 14: el cliente Fabian Lugo (cliente CLI-104233, tel. 555-0142, Calle Ejemplo 45) "</span>
+<span class="ln">              "reclamo un cobro duplicado de la factura FAC-2027-004512 y se le reembolsaron 38 USD el 20-01-2027."},</span>
+<span class="ln">    {"id": "MAN-TEC-099", "version": 1, "fuente": "kb-manuales-tecnicos", "duenio": "gtoledo",</span>
+<span class="ln">     "clasificacion": "interno", "grupos": ["grp-tecnicos", "grp-atencion"],</span>
+<span class="ln">     "vigente_desde": "2026-09-10", "vigente_hasta": None,</span>
+<span class="ln">     "texto": "Para cambiar un equipo, apaga el anterior, conecta el nuevo y registra la orden."},</span>
+<span class="ln">    {"id": "RRHH-EVAL-01", "version": 1, "fuente": "kb-manuales-atencion", "duenio": "cbastidas",</span>
+<span class="ln">     "clasificacion": "restringido", "grupos": ["grp-rrhh"],</span>
+<span class="ln">     "vigente_desde": "2026-12-01", "vigente_hasta": None,</span>
+<span class="ln">     "texto": "Evaluacion de desempeno del periodo: resumen por persona."},</span>
+<span class="ln">    {"id": "MAN-AT-130", "version": 1, "fuente": "kb-manuales-atencion", "duenio": None,</span>
+<span class="ln">     "clasificacion": None, "grupos": [],</span>
+<span class="ln">     "vigente_desde": "2026-11-01", "vigente_hasta": None,</span>
+<span class="ln">     "texto": "Borrador sin clasificar copiado de una carpeta compartida."},</span>
+<span class="ln">]</span>
+<span class="ln"></span>
+<span class="ln">PATRONES_PII = {</span>
+<span class="ln">    "numero de cliente": re.compile(r"\bCLI-\d{6}\b"),</span>
+<span class="ln">    "telefono": re.compile(r"\b\d{3}-\d{4}\b"),</span>
+<span class="ln">    "correo": re.compile(r"\b[\w.+-]+@[\w-]+\.[\w.]+\b"),</span>
+<span class="ln">    "direccion": re.compile(r"\b(?:Calle|Avenida|Av\.|Carrera)\s+\w+\s+\d+\b"),</span>
+<span class="ln">}</span>
+<span class="ln">OBLIGATORIOS = ["fuente", "duenio", "clasificacion", "grupos", "vigente_desde"]</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def decidir(doc):</span>
+<span class="ln">    """Devuelve (decision, motivo). La primera regla que aplica gana."""</span>
+<span class="ln">    faltan = [c for c in OBLIGATORIOS if not doc.get(c)]</span>
+<span class="ln">    if faltan:</span>
+<span class="ln">        return "RECHAZADO", f"faltan metadatos: {', '.join(faltan)}"</span>
+<span class="ln">    if doc["clasificacion"] == "restringido":</span>
+<span class="ln">        return "RECHAZADO", "lo restringido no entra al indice"</span>
+<span class="ln">    hallazgos = [n for n, p in PATRONES_PII.items() if p.search(doc["texto"])]</span>
+<span class="ln">    if hallazgos and MODO_PII == "cuarentena":</span>
+<span class="ln">        return "CUARENTENA", f"datos personales: {', '.join(hallazgos)}"</span>
+<span class="ln">    if doc["vigente_hasta"] and date.fromisoformat(doc["vigente_hasta"]) &lt; HOY:</span>
+<span class="ln">        return "ARCHIVADO", f"vencido el {doc['vigente_hasta']}: no se busca como vigente"</span>
+<span class="ln">    if hallazgos:</span>
+<span class="ln">        return "INDEXAR", f"con aviso al duenio ({doc['duenio']}): datos personales: {', '.join(hallazgos)}"</span>
+<span class="ln">    return "INDEXAR", "cumple"</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">admitidos = []</span>
+<span class="ln">for d in DOCUMENTOS:</span>
+<span class="ln">    decision, motivo = decidir(d)</span>
+<span class="ln">    etiqueta = f"{d['id']} v{d['version']}"</span>
+<span class="ln">    print(f"{decision:&lt;10} {etiqueta:&lt;16} {motivo}")</span>
+<span class="ln">    if decision == "INDEXAR":</span>
+<span class="ln">        admitidos.append(d)</span>
+<span class="ln"></span>
+<span class="ln">print("\nMetadatos que heredara cada fragmento de la primera politica admitida:")</span>
+<span class="ln">d = admitidos[0]</span>
+<span class="ln">ficha = {k: d[k] for k in ["id", "version", "fuente", "duenio", "clasificacion", "grupos", "vigente_desde", "vigente_hasta"]}</span>
+<span class="ln">ficha["hash_texto"] = hashlib.sha256(d["texto"].encode("utf-8")).hexdigest()[:12]</span>
+<span class="ln">print(json.dumps(ficha, indent=2, ensure_ascii=False))</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 80 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><ol class="steps" start="2" style="counter-reset:st 1"><li><span>Córrelo:</span></li></ol><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><div class="cmd-l"><code>python puerta_de_ingesta.py</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>python3 puerta_de_ingesta.py</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps" start="3" style="counter-reset:st 2"><li><span>Cambia <code>MODO_PII</code> a <code>"aviso"</code> y vuelve a correrlo. Después cambia <code>vigente_hasta</code> de la versión 3 a <code>None</code> y mira qué pasa con las dos versiones de <code>POL-FIN-012</code>. Por último agrega a <code>PATRONES_PII</code> un patrón para un número de identidad de tu país.</span></li></ol><p><b>Qué observar:</b> <code>POL-FIN-012</code> versión 3 sale <code>ARCHIVADO</code> («vencido el 2027-01-31») y la versión 4 sale <code>INDEXAR</code>; <code>MAN-AT-087</code> sale <code>CUARENTENA</code> por tres hallazgos (número de cliente, teléfono y dirección), y con <code>MODO_PII = "aviso"</code> sale <code>INDEXAR</code> «con aviso al dueño»: el documento entra al índice con los datos dentro y solo un mensaje lo acompaña (es lo que le pasó a la versión 1 en las dos primeras semanas); la evaluación de desempeño se <code>RECHAZA</code> por restringida; el borrador sin dueño ni clasificación se rechaza por los tres campos que le faltan. Al final, la ficha de metadatos de la política vigente se imprime con su huella. Fíjate en lo que el programa <b>no</b> hace: el nombre «Fabián Lugo» solo se atrapó porque iba con un identificador; un nombre suelto no lo detectaría ninguna expresión regular. Si la versión 3 queda como <code>INDEXAR</code>, tienes otra vez dos políticas vigentes a la vez: el origen del «50 USD».</p></div><div class="caso"><b>Un caso real</b><p>Un operador de fibra hasta el hogar (<i>fiber to the home</i>, FTTH) de la región cargó el catálogo de planes y tarifas, publicado en PDF, a su asistente interno. El PDF tenía los precios en tablas de varias columnas, y el extractor las entregó columna por columna. Durante semanas, el asistente cotizó con seguridad el plan de una fila con el precio de la fila vecina. Nadie lo notó en las pruebas porque las preguntas de prueba se hicieron sobre párrafos, no sobre tablas. La falla se encontró cuando una persona de ventas comparó una respuesta con el catálogo impreso. La corrección fue cambiar el extractor, no el modelo, y agregar al conjunto de pruebas una pregunta por cada tabla importante.</p></div><div class="ml"><b>En la práctica</b><p><b>Treinta documentos, cuatro hallazgos y una discusión.</b> Rubén Aldana termina de leer la muestra y la convierte en tres cambios para la puerta de ingesta: un extractor con diseño en lugar del lector de texto del prototipo, OCR para lo que salga sin texto, y la ficha completa de cada documento, con vigencia y clasificación. Irene Castaño pide cuarentena para todo documento con datos personales. Rubén objeta que un detector recién escrito marcará también números de factura y retendrá documentos legítimos, y propone arrancar el escaneo en modo aviso durante dos semanas, con el aviso al dueño de cada fuente. Irene acepta con una condición: fecha de caducidad del modo aviso. La cuarentena rige desde el primer día para lo restringido y para las fichas incompletas. Adrián escribe la puerta en una tarde. El aviso sobre <code>MAN-AT-087</code> llega a Celia Bastidas, dueña de la fuente, entre el entrenamiento de los 90 agentes y el cierre del mes, y queda sin atender: el 10 de mayo se verá lo que cuesta (capítulos 8 y 14). Como la cuarentena para datos personales solo se aplica a lo que entre o cambie después del modo aviso, la versión 1 de <code>MAN-AT-087</code>, ya indexada, no se vuelve a evaluar mientras nadie la corrija. Dos días después, con la nueva extracción y la partición por encabezados, el conjunto dorado marcará 0,66 de exhaustividad en los cinco primeros resultados.</p></div></section>
+<section><h2>La práctica recomendada</h2><div class="prose"><p>La práctica recomendada: <b>Lo que se pierde al extraer ya no lo recupera ningún modelo.</b></p><p>Por eso la extracción se mide antes que todo lo demás: con una muestra leída a mano, con las preguntas del conjunto dorado que dependen de tablas y escaneos, y con una puerta que deja entrar solo lo que tiene dueño, clasificación, permisos y ningún dato personal sin revisar.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿Por qué un error de extracción no lo arregla ninguna pieza posterior de la tubería?</summary><p>Porque cada pieza solo ve lo que le entrega la anterior: la partición no recompone una tabla desordenada, los embeddings no vectorizan un texto que no existe y el reordenador no ordena lo que nadie recuperó.</p></details><details><summary>¿Qué tres maneras de fallar tiene un extractor?</summary><p>Texto ausente (una imagen sin OCR), texto desordenado (columnas o tablas mezcladas) y texto de más (encabezados, pies y menús repetidos).</p></details><details><summary>¿Por qué la tabla de <code>POL-FIN-020</code> hace fallar a <code>Q-027</code> con un extractor de texto plano?</summary><p>Porque el archivo escribe la tabla columna por columna: «Comercio» y «12» quedan en renglones lejanos y nadie sabe cuál número es de cuál plan. Con diseño o con estructura, la fila se conserva.</p></details><details><summary>¿Cómo se detecta que una página es un escaneo sin mirarla y qué se hace entonces?</summary><p>Cuando el extractor de texto devuelve muy pocos caracteres para una página que debería tener muchos; se manda por el camino del OCR, con el idioma indicado y a 300 DPI o más.</p></details><details><summary>¿Qué ventaja y qué costo tiene indexar las páginas como imágenes, con la idea de ColPali?</summary><p>Ventaja: no depende de que el extractor acierte, y sirve para contenido visual. Costo: unos mil vectores por página (unos 257,5 KB según el artículo), un modelo de visión y una base que busque multivectores.</p></details><details><summary>¿Por qué la clasificación se guarda por documento y no por fuente?</summary><p>Porque una fuente puede mezclar clasificaciones: <code>kb-politicas-finanzas</code> tiene documentos internos y confidenciales. El filtro y los modelos permitidos se deciden por documento.</p></details><details><summary>¿Qué decide la puerta de ingesta ante un documento con el número de cliente de una persona?</summary><p>Lo pone en cuarentena: no se indexa hasta anonimizarlo, corregirlo en la fuente o admitirlo con una justificación escrita.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Cómo se evalúa la extracción de tablas, por ejemplo con la métrica TEDS, y en qué se diferencia de comparar celda por celda?<small>Pista: busca «table structure recognition TEDS metric».</small></li><li>¿Cómo se mide la calidad de un OCR con la tasa de error de caracteres (<i>character error rate</i>) y cómo se calcula?<small>Pista: busca «character error rate OCR edit distance».</small></li><li>¿Cómo se detectan y se quitan los encabezados y pies de página repetidos en un PDF de cientos de hojas sin borrar texto útil?<small>Pista: busca «remove repeated headers footers PDF extraction».</small></li><li>¿Qué es un detector de secretos (<i>secret scanning</i>) y qué patrones usa para encontrar claves y contraseñas pegadas en documentos?<small>Pista: busca «secret scanning regex entropy detect-secrets».</small></li><li>¿Qué es una huella (<i>hash</i>) criptográfica como SHA-256 y qué propiedades hacen que sirva para detectar que un archivo cambió?<small>Pista: busca «SHA-256 file hash change detection».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://github.com/docling-project/docling" target="_blank" rel="noopener">Docling <small>el extractor abierto de IBM, en inglés</small></a><a class="vid" href="https://arxiv.org/abs/2408.09869" target="_blank" rel="noopener">Docling Technical Report <small>el informe técnico, con los modelos de diseño y de tablas, en inglés</small></a><a class="vid" href="https://docs.unstructured.io/open-source/concepts/partitioning-strategies" target="_blank" rel="noopener">Unstructured: estrategias de partición <small><code>fast</code>, <code>hi_res</code> y <code>ocr_only</code>, en inglés</small></a><a class="vid" href="https://docs.aws.amazon.com/textract/latest/dg/what-is.html" target="_blank" rel="noopener">Amazon Textract <small>qué extrae el servicio de AWS, en inglés</small></a><a class="vid" href="https://learn.microsoft.com/en-us/azure/ai-services/document-intelligence/prebuilt/layout" target="_blank" rel="noopener">Azure Document Intelligence: modelo de diseño <small>salida en Markdown, en inglés</small></a><a class="vid" href="https://cloud.google.com/document-ai/docs/overview" target="_blank" rel="noopener">Google Cloud Document AI <small>visión general, en inglés</small></a><a class="vid" href="https://tesseract-ocr.github.io/tessdoc/ImproveQuality.html" target="_blank" rel="noopener">Tesseract: cómo mejorar la calidad <small>resolución, contraste y otras causas de errores, en inglés</small></a><a class="vid" href="https://arxiv.org/abs/2407.01449" target="_blank" rel="noopener">ColPali <small>el artículo de Faysse y otros, en inglés</small></a><a class="vid" href="https://github.com/microsoft/presidio" target="_blank" rel="noopener">Presidio <small>detección y anonimización de datos personales, en inglés</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+  var raiz=document.querySelector('[id="04-lab-1"]');
+  var $=function(s){return raiz.querySelector(s);};
+  var NOMBRE={A:'A (texto plano)',B:'B (con diseño)',C:'C (con estructura y OCR)'};
+  function norm(t){return t.replace(/\s+/g,' ');}
+  var DOCS={
+    tabla:{corto:'POL-FIN-020',
+      q:'Q-027 «¿Cuánto cuesta reconectar a un comercio?»',
+      pruebas:[
+        {t:'«Comercio» y «12» quedaron en la misma fila',f:function(t){return /Comercio[^\n]*\b12\b/.test(t);}}],
+      ext:function(e){
+        if(e==='A')return 'POL-FIN-020 Cargos por reconexión\nCargo que se cobra al cliente cuando se\nreconecta el servicio.\nPlan\nHogar básico\nHogar plus\nComercio\nCargo (USD)\n5\n5\n12\nPlazo\n24 h después del pago\n24 h después del pago\n24 h después del pago\nEl plazo se cuenta desde que se acredita\nel pago.';
+        if(e==='B')return 'POL-FIN-020 Cargos por reconexión\n\nCargo que se cobra al cliente cuando se\nreconecta el servicio.\n\nPlan            Cargo (USD)  Plazo\nHogar básico    5            24 h después del pago\nHogar plus      5            24 h después del pago\nComercio        12           24 h después del pago\n\nEl plazo se cuenta desde que se acredita\nel pago.';
+        return '# POL-FIN-020 Cargos por reconexión\nCargo que se cobra al cliente cuando se reconecta el servicio.\n| Plan | Cargo (USD) | Plazo |\n|---|---|---|\n| Hogar básico | 5 | 24 h después del pago |\n| Hogar plus | 5 | 24 h después del pago |\n| Comercio | 12 | 24 h después del pago |\nEl plazo se cuenta desde que se acredita el pago.';},
+      porque:{A:'el archivo escribe la tabla columna por columna: «Comercio» queda lejos de «12» y nadie sabe cuál número es de cuál plan',
+              B:'las posiciones horizontales conservan cada fila, así que «Comercio» y «12» siguen juntos',
+              C:'la tabla sale como tabla, con su encabezado y una fila por plan'}},
+    scan:{corto:'MAN-TEC-051',
+      q:'«¿Qué dice la orden OT-2027-0158 sobre el cable de entrada?»',
+      pruebas:[
+        {t:'Se puede buscar la orden por su código exacto OT-2027-0158',f:function(t){return t.indexOf('OT-2027-0158')>=0;}},
+        {t:'Se lee la observación «cable de entrada reemplazado»',f:function(t){return norm(t).indexOf('cable de entrada reemplazado')>=0;}}],
+      ext:function(e,p){
+        if(e!=='C')return '';
+        if(p>=250)return '# Hoja de instalación\nOrden: OT-2027-0158\nEquipo instalado: módem de fibra\nObservaciones: cable de entrada reemplazado\nCliente firma conforme: sí';
+        if(p===200)return '# Hoja de instalación\nOrden: OT-2027-O158\nEquipo instalado: módem de fibra\nObservaciones: cable de entrada reemplazado\nCliente firma conforme: sí';
+        if(p===150)return '# Hoja de instalación\nOrden: OT-2O27-O158\nEquipo instalado: módem de fibra\nObservac1ones: cable de entrada reemplazado\nCliente firma conforme: sí';
+        return '# H0ja de instalac1ón\nOrden: 0T-2O27-O158\nEquipo instalado: m6dem de fibra\nObservac1ones: cab1e de entrada reemp1azado\nCliente firma conforme: sf';},
+      porque:{A:'la página es una imagen y no tiene capa de texto: sin OCR no hay nada que extraer',
+              B:'conservar posiciones no ayuda si no hay texto: la página es una imagen',
+              C:'el OCR lee la imagen, pero con poca resolución confunde O con 0 y l con 1; el código exacto es lo primero que se rompe'}},
+    cols:{corto:'MAN-TEC-044',
+      q:'Q-014 «¿Qué significa el error E-214?»',
+      pruebas:[
+        {t:'La causa y la acción de E-214 siguen juntas, sin mezclarse con E-210',f:function(t){return norm(t).indexOf('sin sincronía con la red; revisar el cable de entrada')>=0;}}],
+      ext:function(e){
+        if(e==='A')return 'E-214: sin sincronía\ncon la red; revisar el\ncable de entrada y\nreiniciar el equipo.\nSi persiste, abrir una\norden de trabajo.\nE-210: equipo sin\nenergía; revisar el\ncargador y la toma\nde corriente.';
+        if(e==='B')return 'E-214: sin sincronía        E-210: equipo sin\ncon la red; revisar el      energía; revisar el\ncable de entrada y          cargador y la toma\nreiniciar el equipo.        de corriente.\nSi persiste, abrir una\norden de trabajo.';
+        return '## E-214\nE-214: sin sincronía con la red; revisar el cable de entrada y reiniciar el equipo. Si persiste, abrir una orden de trabajo.\n## E-210\nE-210: equipo sin energía; revisar el cargador y la toma de corriente.';},
+      porque:{A:'las dos columnas se leen una después de la otra, como en la página',
+              B:'el modo con diseño junta las dos columnas en cada renglón: la frase de E-214 queda intercalada con la de E-210',
+              C:'el análisis de diseño reconoce las dos columnas y respeta el orden de lectura'}}
+  };
+  function evaluar(d,e,p){
+    var D=DOCS[d],txt=D.ext(e,p),res=D.pruebas.map(function(x){return {t:x.t,ok:!!txt&&x.f(txt)};});
+    return {txt:txt,res:res,ok:res.every(function(r){return r.ok;})};
+  }
+  function pintar(){
+    var d=$('#rg04l1-d').value,e=$('#rg04l1-e').value,p=+$('#rg04l1-p').value;
+    $('#rg04l1-po').textContent=p+' ppp';
+    $('#rg04l1-p').disabled=(d!=='scan');
+    var D=DOCS[d],r=evaluar(d,e,p);
+    var pre=$('#rg04l1-txt');
+    pre.textContent=r.txt||'(vacío: la página es una imagen y este extractor no hace OCR)';
+    pre.className='rg04l1-pre'+(r.txt?'':' vacio');
+    $('#rg04l1-qt').textContent='Pregunta: '+D.q;
+    $('#rg04l1-chk').innerHTML=r.res.map(function(x){return '<li class="'+(x.ok?'si':'no')+'">'+(x.ok?'Sí: ':'No: ')+x.t+'</li>';}).join('');
+    var tot=0,filas='<tr><th class="f">Documento</th><th>A texto plano</th><th>B con diseño</th><th>C estructura + OCR</th></tr>';
+    ['tabla','scan','cols'].forEach(function(k){
+      filas+='<tr><th class="f">'+DOCS[k].corto+'</th>';
+      ['A','B','C'].forEach(function(x){
+        var ev=evaluar(k,x,p);if(ev.ok)tot++;
+        filas+='<td class="'+(ev.ok?'si':'no')+(k===d&&x===e?' sel':'')+'">'+(ev.ok?'responde':'falla')+'</td>';});
+      filas+='</tr>';});
+    $('#rg04l1-mx').innerHTML=filas;
+    var msg='<b>'+(r.ok?'Sí se puede responder':'La pregunta deja de responderse')+'</b> con el extractor '+NOMBRE[e]+' sobre '+D.corto+': '+D.porque[e]+'. ';
+    msg+='Con esta calidad de escaneo, '+tot+' de 9 combinaciones responden.';
+    if(d==='scan'&&e==='C'&&!r.ok)msg+=' Sube la resolución del escaneo (se recomienda 300 ppp) y vuelve a mirar.';
+    if(d!=='scan'&&e==='C')msg+=' El parser con análisis de diseño es el único que acierta en los tres tipos de página, y aun así el escaneo depende de la resolución.';
+    $('#rg04l1-out').innerHTML='<span>'+msg+'</span>';
+  }
+  Array.prototype.forEach.call(raiz.querySelectorAll('select,input'),function(el){el.addEventListener('input',pintar);el.addEventListener('change',pintar);});
+  pintar();
+})();
+</script>
+<script>
+(function(){
+  var raiz=document.querySelector('[id="04-lab-2"]');
+  var $=function(s){return raiz.querySelector(s);};
+  var GRUPOS=[['grp-atencion','atención'],['grp-tecnicos','técnicos'],['grp-finanzas','finanzas'],['grp-ai-piloto','piloto IA']];
+  var PERSONAS=[['Celia','grp-atencion'],['Germán','grp-tecnicos'],['Óscar','grp-finanzas'],['Adrián','grp-ai-piloto']];
+  var CLASES=['publico','interno','confidencial','restringido'];
+  var RETENCION={publico:90,interno:90,confidencial:30,restringido:7};
+  /* verdad: lo que dice la fuente y la regla de la empresa ficticia */
+  var D=[
+    {id:'POL-FIN-012',n:'Política de reembolsos (v4)',c:'interno',g:['grp-atencion','grp-finanzas'],cuar:false},
+    {id:'POL-FIN-013',n:'Reembolsos mayores',c:'confidencial',g:['grp-finanzas'],cuar:false},
+    {id:'FIN-CIE-003',n:'Cierre contable mensual',c:'confidencial',g:['grp-finanzas'],cuar:false},
+    {id:'MAN-AT-087',n:'Casos resueltos de facturación (trae datos de un cliente)',c:'interno',g:['grp-atencion'],cuar:true},
+    {id:'MAN-TEC-099',n:'Procedimiento de cambio de equipo (wiki)',c:'interno',g:['grp-tecnicos','grp-atencion'],cuar:false},
+    {id:'EVAL-RRHH',n:'Evaluaciones de desempeño de recursos humanos',c:'restringido',g:[],cuar:false}
+  ];
+  var S=D.map(function(d){return {c:'interno',g:GRUPOS.map(function(x){return x[0];}),cuar:false};});
+  function indexado(c,cuar){return c!=='restringido'&&!cuar;}
+  function veDoc(est,persona){return indexado(est.c,est.cuar)&&est.g.indexOf(persona)>=0;}
+  function construir(){
+    $('#rg04l2-docs').innerHTML=D.map(function(d,i){
+      return '<div class="rg04l2-tarj"><div class="rg04l2-cab"><span>'+d.n+'</span><small>'+d.id+'</small></div>'+
+        '<div class="rg04l2-fila"><label>Clasificación <select data-i="'+i+'" data-k="c">'+CLASES.map(function(c){return '<option value="'+c+'">'+c+'</option>';}).join('')+'</select></label>'+
+        '<label><input type="checkbox" data-i="'+i+'" data-k="cuar"> Retener en cuarentena</label></div>'+
+        '<div class="rg04l2-fila">Grupos: '+GRUPOS.map(function(g){return '<label><input type="checkbox" data-i="'+i+'" data-k="g" data-g="'+g[0]+'"> '+g[1]+'</label>';}).join('')+'</div>'+
+        '<div class="rg04l2-nota" id="rg04l2-n'+i+'"></div></div>';}).join('');
+    Array.prototype.forEach.call(raiz.querySelectorAll('[data-i]'),function(el){
+      el.addEventListener('change',function(){leer(el);pintar();});});
+  }
+  function leer(el){
+    var i=+el.getAttribute('data-i'),k=el.getAttribute('data-k');
+    if(k==='c')S[i].c=el.value;
+    else if(k==='cuar')S[i].cuar=el.checked;
+    else{var g=el.getAttribute('data-g'),a=S[i].g,p=a.indexOf(g);if(el.checked&&p<0)a.push(g);if(!el.checked&&p>=0)a.splice(p,1);}
+  }
+  function sincronizar(){
+    D.forEach(function(d,i){
+      raiz.querySelector('select[data-i="'+i+'"]').value=S[i].c;
+      raiz.querySelector('input[data-k="cuar"][data-i="'+i+'"]').checked=S[i].cuar;
+      Array.prototype.forEach.call(raiz.querySelectorAll('input[data-k="g"][data-i="'+i+'"]'),function(c){c.checked=S[i].g.indexOf(c.getAttribute('data-g'))>=0;});});
+  }
+  function pintar(){
+    var fugas=0,perd=0,celdas=0,ok=0,malCl=0;
+    var h='<tr><th class="f">Documento</th>'+PERSONAS.map(function(p){return '<th>'+p[0]+'</th>';}).join('')+'</tr>';
+    D.forEach(function(d,i){
+      var s=S[i],nota='';
+      var verdadIdx=indexado(d.c,d.cuar);
+      var c=s.c;
+      if(c!==d.c){malCl++;nota='Clasificación distinta de la de la fuente ('+d.c+'): los registros se guardarían '+RETENCION[c]+' días en vez de '+RETENCION[d.c]+(d.c==='confidencial'?' y el texto podría viajar a un modelo no aprobado':'')+'.';}
+      if(d.id==='MAN-AT-087'&&!s.cuar&&indexado(c,s.cuar))nota=(nota?nota+' ':'')+'Trae número de cliente, teléfono y dirección: debía quedar en cuarentena hasta anonimizarlo.';
+      if(d.c==='restringido'&&c!=='restringido')nota=(nota?nota+' ':'')+'Lo restringido no entra al índice, y con esta etiqueta sí entra.';
+      var iguales=s.g.length===d.g.length&&d.g.every(function(g){return s.g.indexOf(g)>=0;});
+      if(!iguales&&c!=='restringido')nota=(nota?nota+' ':'')+'Los grupos difieren de los de la fuente ('+(d.g.join(', ')||'ninguno')+').';
+      var el=$('#rg04l2-n'+i);el.textContent=nota||'Etiquetas correctas para esta fuente.';el.className='rg04l2-nota'+(nota?' mal':'');
+      h+='<tr><th class="f">'+d.id+'</th>';
+      PERSONAS.forEach(function(p){
+        var debe=verdadIdx&&d.g.indexOf(p[1])>=0,ve=veDoc(s,p[1]);celdas++;
+        if(debe===ve){ok++;h+='<td class="ok">'+(ve?'lo ve':'no lo ve')+'</td>';}
+        else if(ve){fugas++;h+='<td class="fuga">FUGA</td>';}
+        else{perd++;h+='<td class="perd">pérdida</td>';}});
+      h+='</tr>';});
+    $('#rg04l2-mx').innerHTML=h;
+    var m;
+    if(!fugas&&!perd&&!malCl)m='<b>Todo coincide con la fuente.</b> '+ok+' de '+celdas+' casillas correctas y ninguna clasificación cambiada: cada fragmento nacerá con permisos y clasificación correctos, y nadie encontrará lo que no debe.';
+    else m='<b>'+fugas+' fuga'+(fugas===1?'':'s')+' y '+perd+' pérdida'+(perd===1?'':'s')+'</b>, con '+malCl+' clasificación'+(malCl===1?'':'es')+' distinta'+(malCl===1?'':'s')+' de la fuente. ('+ok+' de '+celdas+' casillas correctas.) Una fuga se debe a un permiso de más o a un documento que no debía indexarse; una pérdida, a un permiso de menos o a una cuarentena de más.';
+    $('#rg04l2-out').innerHTML='<span>'+m+'</span>';
+  }
+  function poner(v){
+    D.forEach(function(d,i){
+      if(v==='fuente')S[i]={c:d.c,g:d.g.slice(),cuar:d.cuar};
+      else S[i]={c:'interno',g:GRUPOS.map(function(x){return x[0];}),cuar:false};});
+    sincronizar();pintar();
+  }
+  $('#rg04l2-naive').addEventListener('click',function(){poner('naive');});
+  $('#rg04l2-fuente').addEventListener('click',function(){poner('fuente');});
+  construir();poner('naive');
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,731 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Partición · RAG en producción · RAG en producción</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Cómo construir, asegurar y operar un sistema de generación aumentada por recuperación (RAG) que responde con los documentos de la empresa: las opciones de implementación (servicio administrado, plataforma abierta, framework o a la medida), la evaluación primero, la tubería de indexación (documentos, partición, embeddings, base vectorial, frescura), la tubería de consulta (búsqueda híbrida, reordenamiento, reescritura, citas, RAG agéntico y GraphRAG) y la seguridad y la privacidad de punta a punta: permisos, datos personales, borrado, ataques y operación.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="particion">
+<header class="topbar"><a class="brand" href="index.html">RAG en <b>producción</b></a><span class="eyebrow">Curso visual e interactivo · Datos e inteligencia artificial</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 05 DE 16</span><h1>Partir sin romper el sentido: estrategias de fragmentación</h1><p class="lede">El modelo no lee documentos: lee fragmentos, y cada corte decide qué idea llega entera y cuál llega mutilada. Este capítulo recorre las estrategias de partición (tamaño fijo, recursiva, por estructura, semántica y padre e hijo), la recuperación con contexto que le pone a cada pedazo una frase que lo sitúa, y cómo elegir entre ellas con datos y no con costumbre.</p><p class="descargas"><a href="05-particion.md" download>Descargar en Markdown (.md)</a><a href="curso-completo.md" download>El curso completo (.md)</a></p></header>
+<section><h2>Qué es un fragmento (<i>chunk</i>) y por qué su tamaño importa</h2><div class="prose"><p><b>Viernes 2 de abril de 2027.</b> Adrián Cuéllar abre los resultados del prototipo sobre el <code>conjunto-dorado-v1</code> y lee, una por una, las preguntas que no encontró. La exhaustividad (<i>recall</i>) en los cinco primeros es de 0,58, así que son 42 de 100. En <code>Q-027</code> («¿Cuánto cuesta reconectar a un comercio?») el prototipo había partido el texto cada 1.000 caracteres: el encabezado de la tabla de cargos quedó en un fragmento y la fila «Comercio | 12» en el siguiente. Ninguno de los dos, solo, contesta. «No es que el modelo no entienda», le dice a Rubén Aldana. «Es que el corte cayó donde cayó».</p></div><div class="analogia"><b>Imagínalo así</b><p>Piensa en un libro que hay que convertir en tarjetas para un fichero. Si cada tarjeta tiene una sola palabra, nadie sabe de qué trata. Si cada tarjeta tiene un capítulo entero, hay que leer veinte páginas para saber si era la tarjeta correcta. Y si las tarjetas se cortan con una tijera cada diez renglones, algunas parten una frase por la mitad. El tamaño y el lugar del corte deciden si el fichero sirve.</p></div><div class="prose"><p>Un <b>fragmento</b> (<i>chunk</i>) es la unidad que el sistema guarda, busca y entrega al modelo. <b>Partición</b> (<i>chunking</i>) es el paso que convierte el texto de cada documento en fragmentos. Cada fragmento guarda cuatro cosas: el texto (lo que se entrega), un vector (con el que se busca), sus metadatos heredados del documento, incluida la ficha de permisos del <a href="https://aaramirez.github.io/rag-en-produccion/04-documentos.html" target="_blank" rel="noopener">capítulo 4</a>, y un identificador para citarlo.</p><p>El tamaño importa porque el fragmento hace dos trabajos con la misma forma, y cada uno la quiere distinta:</p><ul><li><b>Para buscar</b>, el fragmento se resume en <b>un</b> vector. Un fragmento chico tiene una sola idea y su vector la representa bien; uno grande mezcla varias y su vector es un promedio borroso que no se parece mucho a ninguna pregunta concreta.</li><li><b>Para responder</b>, el modelo necesita contexto. Un fragmento chico («con el mismo tope») no dice de qué hablaba; uno grande trae lo necesario, pero gasta espacio del contexto del modelo, que cuesta por token y distrae.</li></ul><p>No hay un tamaño correcto universal: hay uno que gana con tus documentos y tus preguntas, y se encuentra midiendo. Para medir hace falta el <b>conjunto dorado</b> (<i>golden set</i>), algo que el <a href="https://aaramirez.github.io/rag-en-produccion/03-evaluar-primero.html" target="_blank" rel="noopener">capítulo 3</a> ya dejó resuelto: sus preguntas no apuntan a un identificador de fragmento, sino a <b>anclas</b>, frases que deben aparecer juntas en el fragmento recuperado. Así el conjunto sobrevive a un cambio de partición, y una tabla cortada entre su encabezado y su fila no cuenta como correcta.</p></div><figure class="fig fig-esquema" id="05-diagrama-1"><div class="lienzo"><svg viewBox="0 0 400 566" role="img" aria-label="Anatomía de un fragmento y los tres tamaños. Un fragmento guarda cuatro cosas: el texto que se entrega, el vector con el que se busca, los metadatos con permisos y versión, y un identificador para citarlo. Si es muy chico pierde el contexto, por ejemplo la frase con el mismo tope no dice de qué monto. Si es justo se encuentra solo y se entiende solo. Si es muy grande mezcla temas y el vector queda en un promedio. La regla del curso: hasta 300 palabras, tablas enteras y cada fragmento con su ficha.">
+<defs><marker id="c05d1-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="10" y="20" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="start">UN FRAGMENTO GUARDA CUATRO COSAS</text>
+<rect x="10" y="38" width="380" height="150" rx="8" class="caja"/>
+<rect x="20" y="48" width="175" height="58" rx="8" class="c-enl"/>
+<text x="107.5" y="73" class="t t-s t-b k-enl" style="font-size:14px" text-anchor="middle">Texto</text>
+<text x="107.5" y="93" class="t t-s" style="font-size:12px" text-anchor="middle">lo que se entrega</text>
+<rect x="205" y="48" width="175" height="58" rx="8" class="c-enl"/>
+<text x="292.5" y="73" class="t t-s t-b k-enl" style="font-size:14px" text-anchor="middle">Vector</text>
+<text x="292.5" y="93" class="t t-s" style="font-size:12px" text-anchor="middle">con él se busca</text>
+<rect x="20" y="116" width="175" height="58" rx="8" class="c-enl"/>
+<text x="107.5" y="141" class="t t-s t-b k-enl" style="font-size:14px" text-anchor="middle">Metadatos</text>
+<text x="107.5" y="161" class="t t-s" style="font-size:12px" text-anchor="middle">permisos, versión</text>
+<rect x="205" y="116" width="175" height="58" rx="8" class="c-enl"/>
+<text x="292.5" y="141" class="t t-s t-b k-enl" style="font-size:14px" text-anchor="middle">Identificador</text>
+<text x="292.5" y="161" class="t t-s" style="font-size:12px" text-anchor="middle">para citarlo</text>
+<text x="10" y="210" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="start">Y SU TAMAÑO DECIDE SI SIRVE</text>
+<rect x="10" y="228" width="380" height="68" rx="8" class="c-apl"/>
+<text x="200" y="250" class="t t-s t-b k-apl" style="font-size:14px" text-anchor="middle">Muy chico</text>
+<text x="200" y="270" class="t t-s" style="font-size:12px" text-anchor="middle">«con el mismo tope»: ¿tope de qué monto? Se pierde el</text>
+<text x="200" y="286" class="t t-s" style="font-size:12px" text-anchor="middle">contexto</text>
+<rect x="10" y="304" width="380" height="52" rx="8" class="c-enl"/>
+<text x="200" y="326" class="t t-s t-b k-enl" style="font-size:14px" text-anchor="middle">Justo</text>
+<text x="200" y="346" class="t t-s" style="font-size:12px" text-anchor="middle">una idea completa: se encuentra solo y se entiende solo</text>
+<rect x="10" y="364" width="380" height="68" rx="8" class="c-fis"/>
+<text x="200" y="386" class="t t-s t-b k-fis" style="font-size:14px" text-anchor="middle">Muy grande</text>
+<text x="200" y="406" class="t t-s" style="font-size:12px" text-anchor="middle">mezcla varios temas: su vector es un promedio borroso y</text>
+<text x="200" y="422" class="t t-s" style="font-size:12px" text-anchor="middle">gasta contexto</text>
+<path d="M20 448L380 448" class="ln" style="stroke-width:1.6" marker-start="url(#c05d1-m)" marker-end="url(#c05d1-m)"/>
+<text x="10" y="468" class="t t-s t-m" style="font-size:11px" text-anchor="start">unas pocas palabras</text>
+<text x="390" y="468" class="t t-s t-m" style="font-size:11px" text-anchor="end">páginas enteras</text>
+<rect x="10" y="488" width="380" height="68" rx="8" class="caja"/>
+<text x="200" y="510" class="t t-s t-b" style="font-size:14px" text-anchor="middle">La regla de la tubería del curso</text>
+<text x="200" y="530" class="t t-s" style="font-size:12px" text-anchor="middle">hasta 300 palabras por fragmento, las tablas enteras y cada</text>
+<text x="200" y="546" class="t t-s" style="font-size:12px" text-anchor="middle">fragmento con su ficha de metadatos</text>
+</svg></div><figcaption><b>Qué guarda un fragmento y por qué su tamaño decide si sirve.</b> Arriba, las cuatro cosas de un fragmento: texto, vector, metadatos e identificador. En el medio, tres tamaños: muy chico (la frase «con el mismo tope» no dice de qué monto), justo (una idea completa, se encuentra sola y se entiende sola) y muy grande (mezcla temas y su vector es un promedio borroso). Abajo, la regla de la tubería del curso: hasta 300 palabras, tablas enteras y cada fragmento con su ficha.</figcaption></figure><div class="prose"><p>La configuración de partida del piloto, antes de este capítulo, era <code>chunking: {max_words: 300, overlap_words: 40}</code>: un máximo de 300 palabras y 40 de <b>solapamiento</b> (<i>overlap</i>), el texto que se repite entre un fragmento y el siguiente. Al final del curso la tubería tiene 52.000 fragmentos; cómo se llegó a esa partición es lo que sigue.</p></div></section>
+<section><h2>Tamaño fijo y solapamiento: lo más simple y sus fallas</h2><div class="prose"><p>La estrategia más simple corta el texto cada N caracteres (o palabras, o <b>tokens</b>, los pedazos de palabra con que los modelos cuentan), sin mirar qué dice. Es lo que hizo el prototipo del 1 de marzo, con 1.000 caracteres. Es fácil de escribir, predecible en tamaño y rápida de ejecutar, y por eso es el punto de partida de casi todos los tutoriales. También es la que más rompe el sentido, de tres maneras:</p><ul><li><b>Corta frases por la mitad.</b> El corte cae entre «hasta» y «100 USD», y ningún fragmento contiene el monto completo.</li><li><b>Separa lo que va junto.</b> El encabezado de una sección queda en un fragmento y su párrafo en otro; el encabezado de una tabla, lejos de sus filas.</li><li><b>Mezcla lo que no va junto.</b> Un fragmento puede terminar con el final de una política y empezar con el principio de otra.</li></ul><p>El <b>solapamiento</b> es el parche clásico: cada fragmento repite el final del anterior, de modo que una frase cortada en la frontera aparece entera en alguno de los dos. Ayuda, pero tiene precio. Parte del texto se guarda dos veces, así que hay más vectores que calcular y almacenar (con 40 palabras de solape sobre 300 se repite más de un 13 % del texto). Y las repeticiones hacen que la búsqueda devuelva a veces dos fragmentos casi iguales que ocupan lugares del top 5 (el capítulo 11 trata cómo se quitan esos duplicados). Tampoco es una garantía: una frase más larga que el solape se corta igual.</p></div><figure class="fig fig-flujo" id="05-diagrama-2"><div class="lienzo"><svg viewBox="0 0 400 516" role="img" aria-label="Cortar por tamaño fijo y el efecto del solapamiento. Sin solapamiento, el corte cae entre las palabras hasta y 100 USD: el primer fragmento termina en la frase duplicado de hasta y el segundo empieza en 100 USD con el motivo registrado, así que ninguno dice hasta 100 USD. Con solapamiento, el segundo fragmento empieza antes y repite las palabras de hasta, de modo que incluye hasta 100 USD completo, a costa de guardar ese texto dos veces. El solapamiento no garantiza nada si la frase es más larga que el solape.">
+<defs><marker id="c05d2-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="10" y="20" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="start">SIN SOLAPAMIENTO: EL CORTE CAE EN «HASTA | 100</text>
+<text x="10" y="34" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="start">USD»</text>
+<rect x="10" y="52" width="185" height="62" rx="8" class="c-red"/>
+<text x="102.5" y="79" class="t t-s t-b k-red" style="font-size:13px" text-anchor="middle">Fragmento 1</text>
+<text x="102.5" y="99" class="t t-s" style="font-size:12px" text-anchor="middle">…cobro duplicado de hasta</text>
+<rect x="205" y="52" width="185" height="62" rx="8" class="c-tra"/>
+<text x="297.5" y="71" class="t t-s t-b k-tra" style="font-size:13px" text-anchor="middle">Fragmento 2</text>
+<text x="297.5" y="91" class="t t-s" style="font-size:12px" text-anchor="middle">100 USD con el motivo</text>
+<text x="297.5" y="107" class="t t-s" style="font-size:12px" text-anchor="middle">registrado…</text>
+<path d="M200 46L200 122" class="ln ln-d s-apl" style="stroke-width:2.4"/>
+<text x="200" y="138" class="t t-s t-b k-apl" style="font-size:12px" text-anchor="middle">corte</text>
+<text x="10" y="154" class="t t-s" style="font-size:12px" text-anchor="start">Ningún fragmento dice «hasta 100 USD»: la respuesta quedó</text>
+<text x="10" y="170" class="t t-s" style="font-size:12px" text-anchor="start">partida.</text>
+<text x="10" y="204" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="start">CON SOLAPAMIENTO: EL SEGUNDO FRAGMENTO EMPIEZA</text>
+<text x="10" y="218" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="start">ANTES</text>
+<rect x="10" y="238" width="205" height="66" rx="8" class="c-red"/>
+<rect x="135" y="238" width="255" height="66" rx="8" class="c-tra"/>
+<rect x="135" y="238" width="80" height="66" rx="0" class="c-fis" style="fill-opacity:.9"/>
+<text x="16" y="256" class="t t-s t-b k-red" style="font-size:12px" text-anchor="start">Fragmento 1</text>
+<text x="16" y="282" class="t t-s" style="font-size:12px" text-anchor="start">…duplicado</text>
+<text x="175" y="282" class="t t-s t-b" style="font-size:12px" text-anchor="middle">de hasta</text>
+<text x="221" y="256" class="t t-s t-b k-tra" style="font-size:12px" text-anchor="start">Fragmento 2</text>
+<text x="221" y="282" class="t t-s" style="font-size:12px" text-anchor="start">100 USD con el motivo</text>
+<text x="221" y="298" class="t t-s" style="font-size:12px" text-anchor="start">registrado</text>
+<text x="175" y="322" class="t t-s t-m" style="font-size:11px" text-anchor="middle">solapamiento</text>
+<text x="10" y="338" class="t t-s" style="font-size:12px" text-anchor="start">El segundo fragmento trae «de hasta 100 USD» completo, a costa</text>
+<text x="10" y="354" class="t t-s" style="font-size:12px" text-anchor="start">de guardar «de hasta» dos veces.</text>
+<rect x="10" y="386" width="380" height="120" rx="8" class="caja"/>
+<text x="200" y="408" class="t t-s t-b" style="font-size:14px" text-anchor="middle">El solapamiento ayuda, pero no es una</text>
+<text x="200" y="428" class="t t-s t-b" style="font-size:14px" text-anchor="middle">garantía</text>
+<text x="200" y="448" class="t t-s" style="font-size:12px" text-anchor="middle">una frase más larga que el solape se corta igual</text>
+<text x="200" y="464" class="t t-s" style="font-size:12px" text-anchor="middle">el tamaño que acierta hoy deja de acertar cuando alguien</text>
+<text x="200" y="480" class="t t-s" style="font-size:12px" text-anchor="middle">agrega una línea arriba y todos los cortes se mueven</text>
+<text x="200" y="496" class="t t-s" style="font-size:12px" text-anchor="middle">por eso el curso parte por estructura y no por conteo</text>
+</svg></div><figcaption><b>Cortar por tamaño fijo, con y sin solapamiento.</b> Sin solapamiento, el corte cae entre «hasta» y «100 USD»: el fragmento 1 termina en «duplicado de hasta» y el 2 empieza en «100 USD con el motivo registrado», así que ninguno dice «hasta 100 USD». Con solapamiento, el segundo fragmento empieza antes y trae «de hasta 100 USD» completo, a costa de guardar «de hasta» dos veces. Abajo, por qué el solapamiento no es una garantía.</figcaption></figure><div class="prose"><p>Hay una falla más sutil: <b>el corte depende de dónde esté, no de lo que diga</b>. Si alguien agrega una línea al principio de un documento, todos los cortes se corren y lo que antes quedaba entero hoy puede quedar partido. Una partición que funciona «por suerte» de posición deja de funcionar el día que se edita el documento.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Tamaño fijo contra estructura sobre el mismo minicorpus</h3></div><p>Vas a partir tres documentos del minicorpus (la política de reembolsos, la tabla de reconexión y los códigos de error) con tamaño fijo y con estructura, y a medir cuántas de seis preguntas quedan con su respuesta entera en algún fragmento y cuántas se encuentran en el primer lugar. La búsqueda usa TF-IDF (<i>term frequency-inverse document frequency</i>, un puntaje que da más peso a las palabras raras), de <code>scikit-learn</code>, con un recorte de palabras a seis letras que hace de «stemmer» de juguete. Crea una carpeta y un entorno virtual:</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><div class="cmd-l"><code>python -m venv .venv</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>.venv\Scripts\activate</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>pip install scikit-learn</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>python3 -m venv .venv</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>source .venv/bin/activate</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>pip install scikit-learn</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Guarda este programa como <code>particion.py</code> (el siguiente ejercicio lo importa):</span></li></ol><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">"""Tamano fijo contra estructura: el mismo minicorpus, las mismas preguntas, dos maneras de partir."""</span>
+<span class="ln">import re</span>
+<span class="ln">import unicodedata</span>
+<span class="ln"></span>
+<span class="ln">from sklearn.feature_extraction.text import TfidfVectorizer</span>
+<span class="ln">from sklearn.metrics.pairwise import cosine_similarity</span>
+<span class="ln"></span>
+<span class="ln"># El minicorpus (sintetico). Ya salio de la extraccion con estructura: Markdown con encabezados y la tabla entera.</span>
+<span class="ln">DOCUMENTOS = {</span>
+<span class="ln">    "POL-FIN-012": """# POL-FIN-012 Política de reembolsos (versión 4)</span>
+<span class="ln"></span>
+<span class="ln">Vigente desde el 1 de febrero de 2027.</span>
+<span class="ln"></span>
+<span class="ln">## Reembolsos por cobro duplicado</span>
+<span class="ln"></span>
+<span class="ln">El centro de atención aprueba reembolsos por cobro duplicado de hasta 100 USD con el motivo registrado; los mayores los aprueba finanzas con el comprobante del cobro.</span>
+<span class="ln"></span>
+<span class="ln">## Pequeños comercios</span>
+<span class="ln"></span>
+<span class="ln">Para pequeños comercios, el reembolso se hace como nota de crédito en la factura siguiente, con el mismo tope.</span>
+<span class="ln">""",</span>
+<span class="ln">    "POL-FIN-020": """# POL-FIN-020 Cargos por reconexión</span>
+<span class="ln"></span>
+<span class="ln">Reconectar un servicio cortado por falta de pago tiene un cargo que depende del plan.</span>
+<span class="ln"></span>
+<span class="ln">| Plan | Cargo (USD) | Plazo |</span>
+<span class="ln">|---|---|---|</span>
+<span class="ln">| Hogar básico | 5 | 24 h después del pago |</span>
+<span class="ln">| Hogar plus | 5 | 24 h después del pago |</span>
+<span class="ln">| Comercio | 12 | 24 h después del pago |</span>
+<span class="ln">""",</span>
+<span class="ln">    "MAN-TEC-044": """# MAN-TEC-044 Códigos de error del equipo del cliente</span>
+<span class="ln"></span>
+<span class="ln">## E-214</span>
+<span class="ln"></span>
+<span class="ln">E-214: sin sincronía con la red; revisar el cable de entrada y reiniciar el equipo. Si persiste, abrir una orden de trabajo.</span>
+<span class="ln"></span>
+<span class="ln">## E-210</span>
+<span class="ln"></span>
+<span class="ln">E-210: equipo sin energía; revisar el cargador y la toma de corriente.</span>
+<span class="ln">""",</span>
+<span class="ln">}</span>
+<span class="ln"></span>
+<span class="ln"># Mini conjunto dorado: cada pregunta dice que textos deben estar JUNTOS en un mismo fragmento.</span>
+<span class="ln">PREGUNTAS = [</span>
+<span class="ln">    ("¿Hasta qué monto puedo aprobar un reembolso por cobro duplicado sin pedirle autorización a finanzas?", ["hasta 100 USD"]),</span>
+<span class="ln">    ("¿Cómo se reembolsa a un pequeño comercio y hasta qué monto?", ["nota de crédito", "100 USD"]),</span>
+<span class="ln">    ("¿Cuánto cuesta reconectar a un comercio?", ["Comercio | 12"]),</span>
+<span class="ln">    ("¿En cuánto tiempo se reconecta el servicio después del pago?", ["24 h"]),</span>
+<span class="ln">    ("¿Qué significa el error E-214?", ["E-214", "sin sincronía"]),</span>
+<span class="ln">    ("¿Qué hago si el error E-214 persiste?", ["E-214", "orden de trabajo"]),</span>
+<span class="ln">]</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def analizador(texto):</span>
+<span class="ln">    """Palabras sin tildes y recortadas a 6 letras (un 'stemmer' de juguete), mas pares de palabras."""</span>
+<span class="ln">    t = "".join(c for c in unicodedata.normalize("NFD", texto) if unicodedata.category(c) != "Mn").lower()</span>
+<span class="ln">    palabras = [p[:6] for p in re.findall(r"[a-z0-9]+", t)]</span>
+<span class="ln">    return palabras + [f"{x} {y}" for x, y in zip(palabras, palabras[1:])]</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def partir_tamano_fijo(texto, tamano, solape):</span>
+<span class="ln">    paso = tamano - solape</span>
+<span class="ln">    return [texto[i:i + tamano] for i in range(0, len(texto), paso) if texto[i:i + tamano].strip()]</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def partir_por_estructura(texto, maximo_palabras=300):</span>
+<span class="ln">    """Corta en cada encabezado; un parrafo o una tabla nunca se parten (salvo que pasen del maximo)."""</span>
+<span class="ln">    secciones = re.split(r"\n(?=#{1,3} )", texto.strip())</span>
+<span class="ln">    titulo = secciones[0].splitlines()[0].lstrip("# ").strip()</span>
+<span class="ln">    fragmentos = []</span>
+<span class="ln">    for sec in secciones:</span>
+<span class="ln">        lineas = sec.strip().splitlines()</span>
+<span class="ln">        if len(lineas) == 1 and sec.startswith("# "):</span>
+<span class="ln">            continue  # un titulo solo, sin cuerpo, no es un fragmento</span>
+<span class="ln">        cuerpo = "\n".join(lineas).strip()</span>
+<span class="ln">        if len(cuerpo.split()) &gt; maximo_palabras:</span>
+<span class="ln">            cuerpo = " ".join(cuerpo.split()[:maximo_palabras])</span>
+<span class="ln">        fragmentos.append(cuerpo)</span>
+<span class="ln">    return fragmentos</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def evaluar(nombre, fragmentos):</span>
+<span class="ln">    """fragmentos: lista de (id_documento, texto). Imprime cuantas respuestas quedaron enteras y cuantas se encuentran."""</span>
+<span class="ln">    vectorizador = TfidfVectorizer(analyzer=analizador)</span>
+<span class="ln">    matriz = vectorizador.fit_transform([t for _, t in fragmentos])</span>
+<span class="ln">    enteras = acierto1 = acierto3 = 0</span>
+<span class="ln">    for pregunta, debe in PREGUNTAS:</span>
+<span class="ln">        buenos = {i for i, (_, t) in enumerate(fragmentos) if all(d in t for d in debe)}</span>
+<span class="ln">        enteras += bool(buenos)</span>
+<span class="ln">        puntajes = cosine_similarity(vectorizador.transform([pregunta]), matriz)[0]</span>
+<span class="ln">        orden = puntajes.argsort()[::-1]</span>
+<span class="ln">        acierto1 += orden[0] in buenos</span>
+<span class="ln">        acierto3 += bool(buenos &amp; set(orden[:3]))</span>
+<span class="ln">    n = len(PREGUNTAS)</span>
+<span class="ln">    print(f"{nombre:&lt;34} fragmentos={len(fragmentos):&gt;2}  respuesta entera={enteras}/{n}  acierto@1={acierto1}/{n}  acierto@3={acierto3}/{n}")</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def entera(fragmentos):</span>
+<span class="ln">    """Cuantas preguntas tienen su respuesta completa dentro de algun fragmento."""</span>
+<span class="ln">    return sum(any(all(d in t for d in debe) for _, t in fragmentos) for _, debe in PREGUNTAS)</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">if __name__ == "__main__":</span>
+<span class="ln">    for tamano, solape in [(150, 0), (150, 40), (300, 0), (300, 60)]:</span>
+<span class="ln">        frags = [(d, f) for d, t in DOCUMENTOS.items() for f in partir_tamano_fijo(t, tamano, solape)]</span>
+<span class="ln">        evaluar(f"tamaño fijo {tamano} caracteres, solape {solape}", frags)</span>
+<span class="ln">    frags = [(d, f) for d, t in DOCUMENTOS.items() for f in partir_por_estructura(t)]</span>
+<span class="ln">    evaluar("por estructura (encabezados y tablas)", frags)</span>
+<span class="ln"></span>
+<span class="ln">    print("\nRespuestas enteras (de 6) al mover el tamaño, sin solape y con solape de 20 %:")</span>
+<span class="ln">    for tamano in range(100, 401, 50):</span>
+<span class="ln">        fila = []</span>
+<span class="ln">        for solape in (0, tamano // 5):</span>
+<span class="ln">            frags = [(d, f) for d, t in DOCUMENTOS.items() for f in partir_tamano_fijo(t, tamano, solape)]</span>
+<span class="ln">            fila.append((entera(frags), len(frags)))</span>
+<span class="ln">        print(f"  tamaño fijo {tamano:&gt;3}: sin solape {fila[0][0]} ({fila[0][1]:&gt;2} fragmentos)   con solape {fila[1][0]} ({fila[1][1]:&gt;2} fragmentos)")</span>
+<span class="ln">    frags_estructura = [(d, f) for d, t in DOCUMENTOS.items() for f in partir_por_estructura(t)]</span>
+<span class="ln">    print(f"  por estructura: {entera(frags_estructura)} ({len(frags_estructura)} fragmentos)")</span>
+<span class="ln">    print("\nFragmentos por estructura:")</span>
+<span class="ln">    for i, (d, f) in enumerate(frags_estructura):</span>
+<span class="ln">        print(f"  [{i}] {d}: {f[:60].replace(chr(10), ' / ')}...")</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 122 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><ol class="steps" start="2" style="counter-reset:st 1"><li><span>Córrelo:</span></li></ol><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><div class="cmd-l"><code>python particion.py</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>python3 particion.py</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps" start="3" style="counter-reset:st 2"><li><span>Cambia la lista <code>[(150, 0), (150, 40), (300, 0), (300, 60)]</code> de la parte final del programa por otros pares de tamaño y solapamiento, y observa cuándo cambia la cuenta de respuestas enteras.</span></li></ol><p><b>Qué observar:</b> con tamaño fijo de 150 caracteres sin solapamiento, 4 de 6 respuestas quedan enteras en un fragmento y solo 3 de 6 se encuentran en el primer lugar; con 40 caracteres de solape siguen en 4 y 3. Con 300 caracteres suben a 5 de 6. Por estructura (un fragmento por sección, con la tabla entera) también dan 5 de 6 enteras y 5 de 6 en el primer lugar, con 6 fragmentos. Ojo: en un minicorpus de tres documentos cortos un tamaño fijo de 300 casi empata con la estructura (y con 400 caracteres cada documento cabe casi entero en una ventana y salen 6 de 6), porque ya no se está partiendo nada. No es una prueba de que el tamaño fijo funcione; muestra que <b>el tamaño que acierta depende de los documentos</b> y que con documentos de varias páginas ese margen desaparece. La pregunta que no queda entera, la de los pequeños comercios (necesita «nota de crédito» y «100 USD» juntos), es la que resuelve el resto del capítulo. Los puntajes dependen del recorte de palabras y de la versión de <code>scikit-learn</code>; el patrón no.</p></div><div class="lab" id="05-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Parte un documento: mueve el tamaño y el solapamiento y mira qué fragmento contiene la respuesta y cuál la corta a la mitad</h3></div><p class="hint">Empieza con tamaño fijo, 120 caracteres y sin solapamiento: ¿queda entera la respuesta de Q-001? Sube el solapamiento de a 10 hasta que la respuesta quede entera y fíjate en cuánto texto se repite. Después cambia a «Por estructura» con el mismo tamaño: ¿qué pasa con la segunda respuesta, la de los comercios? Baja el tamaño máximo a 60 y mira cómo la estrategia por estructura baja a las oraciones.</p><style>
+[id="05-lab-1"] .rg05l1-fr{display:grid;gap:8px}
+[id="05-lab-1"] .rg05l1-f{border:1px solid var(--line);border-radius:8px;background:var(--card);padding:6px 9px;display:grid;gap:3px;font:500 .78rem/1.4 var(--f-display)}
+[id="05-lab-1"] .rg05l1-f.ok{border-color:var(--good);background:var(--good-soft)}
+[id="05-lab-1"] .rg05l1-cab{display:flex;gap:6px;flex-wrap:wrap;align-items:center;font:700 .7rem var(--f-mono);color:var(--muted)}
+[id="05-lab-1"] .rg05l1-chip{font:700 .66rem var(--f-display);padding:1px 7px;border-radius:9px;letter-spacing:.03em}
+[id="05-lab-1"] .rg05l1-chip.v{background:var(--good-soft);color:var(--good)}
+[id="05-lab-1"] .rg05l1-chip.a{background:var(--warm-soft);color:var(--warm)}
+[id="05-lab-1"] .rg05l1-tx{font:500 .76rem/1.45 var(--f-mono);white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink)}
+[id="05-lab-1"] .rg05l1-tx mark{background:var(--accent-soft);color:var(--ink);border-bottom:2px solid var(--accent);padding:0 1px}
+[id="05-lab-1"] .rg05l1-tx i{color:var(--muted);font-style:normal}
+[id="05-lab-1"] .rg05l1-pr{display:grid;gap:4px;margin:0;padding:0;list-style:none;font:500 .84rem/1.3 var(--f-display)}
+[id="05-lab-1"] .rg05l1-pr li{padding:4px 8px;border-radius:6px}
+[id="05-lab-1"] .rg05l1-pr li.si{background:var(--good-soft);color:var(--good)}
+[id="05-lab-1"] .rg05l1-pr li.no{background:var(--warm-soft);color:var(--warm)}
+</style>
+<div class="opciones">
+  <label>Estrategia
+    <select id="rg05l1-e">
+      <option value="fijo">Tamaño fijo, con solapamiento</option>
+      <option value="oracion">Por oraciones, hasta el tamaño</option>
+      <option value="estructura">Por estructura: encabezados, y oraciones si no cabe</option>
+    </select></label>
+</div>
+<div class="ctls">
+  <label class="ctl">Tamaño máximo (caracteres) <output id="rg05l1-so">120</output><input type="range" id="rg05l1-s" min="40" max="420" step="10" value="120"></label>
+  <label class="ctl">Solapamiento (caracteres, solo tamaño fijo) <output id="rg05l1-vo">0</output><input type="range" id="rg05l1-v" min="0" max="120" step="10" value="0"></label>
+</div>
+<ul class="rg05l1-pr" id="rg05l1-pr"></ul>
+<div class="rg05l1-fr" id="rg05l1-fr" aria-label="Fragmentos resultantes"></div>
+<div class="readout texto" id="rg05l1-out" aria-live="polite"></div>
+<p class="hint">El documento es una versión corta de POL-FIN-012 (v4). Las frases subrayadas son las dos respuestas que se buscan. Es un modelo ilustrativo: el curso mide con el conjunto dorado, no con un documento.</p></div></section>
+<section><h2>Partición recursiva y por estructura: encabezados, párrafos y tablas enteras</h2><div class="prose"><p>La mejora natural es cortar donde el autor ya cortó. La <b>partición recursiva</b> (<i>recursive chunking</i>) prueba una lista de separadores en orden, del más grande al más chico, y usa el primero que consigue fragmentos que caben: primero los dobles saltos de línea (los párrafos), luego los saltos simples, luego las oraciones y, en último caso, las palabras. La biblioteca LangChain la ofrece como <code>RecursiveCharacterTextSplitter</code>, cuya descripción es literal: «divide recursivamente por distintos caracteres para encontrar uno que funcione». La idea es que si un párrafo cabe, no se toca.</p><p>La <b>partición por estructura</b> (<i>structure-aware</i> o <i>document-based chunking</i>) va un paso más allá y usa lo que la extracción del capítulo 4 conservó: los encabezados, las tablas, las listas. El texto se corta primero por sección, y solo si una sección excede el máximo se baja al párrafo y a la oración. Varios proyectos lo traen resuelto: el partidor por encabezados de Markdown de LangChain, el partidor jerárquico y el híbrido de Docling (este último parte lo que excede un límite de tokens y fusiona los fragmentos chicos consecutivos que comparten encabezados), o la partición por título de Unstructured. Las reglas que se aplican en la tubería del curso son cuatro:</p><ol class="steps"><li><span><b>Hasta 300 palabras</b> por fragmento. Si una sección cabe, es un fragmento.</span></li><li><span><b>Se corta en un encabezado</b>, no en medio de una idea. Un encabezado nunca queda solo al final de un fragmento.</span></li><li><span><b>Las tablas van enteras.</b> Una tabla que pasa del máximo se parte por filas y cada trozo repite la fila de encabezados.</span></li><li><span><b>Cada fragmento recuerda su ruta de títulos</b>: «Política de reembolsos &gt; Pequeños comercios». Va como metadato y puede anteponerse al texto al calcular el vector, para que «Pequeños comercios» cuente aunque el párrafo no lo repita.</span></li></ol></div><figure class="fig fig-flujo" id="05-diagrama-3"><div class="lienzo"><svg viewBox="0 0 400 612" role="img" aria-label="Flujo de la partición recursiva y por estructura. Se toma el documento en Markdown y se pregunta si el trozo cabe en el máximo de 300 palabras. Si cabe, es un fragmento. Si no, se corta con el primer separador que sirva, en este orden: encabezado, párrafo, oración y palabra, y cada pedazo que siga grande repite la pregunta con el separador siguiente. Las tablas son la excepción: no se parten por la mitad de una fila y, si pasan del máximo, cada trozo repite la fila de encabezado. Cada fragmento conserva su ruta de títulos.">
+<defs><marker id="c05d3-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="10" y="20" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="start">PARTIR POR ESTRUCTURA: SI CABE, NO CORTES</text>
+<rect x="90" y="38" width="220" height="40" rx="8" class="d-casa"/>
+<text x="200" y="62" class="t t-s t-b k-casa" style="font-size:13px" text-anchor="middle">Documento en Markdown</text>
+<path d="M200 78L200 100" class="ln" style="stroke-width:1.6" marker-end="url(#c05d3-m)"/>
+<rect x="20" y="100" width="210" height="44" rx="8" class="c-red"/>
+<text x="125" y="126" class="t t-s t-b k-red" style="font-size:13px" text-anchor="middle">¿Cabe en 300 palabras?</text>
+<rect x="290" y="100" width="100" height="44" rx="8" class="c-enl"/>
+<text x="340" y="126" class="t t-s t-b k-enl" style="font-size:12px" text-anchor="middle">Un fragmento</text>
+<path d="M230 122L290 122" class="ln" style="stroke-width:1.6" marker-end="url(#c05d3-m)"/>
+<text x="260" y="114" class="t t-s" style="font-size:12px" text-anchor="middle">sí</text>
+<path d="M125 144L125 172" class="ln" style="stroke-width:1.6" marker-end="url(#c05d3-m)"/>
+<text x="135" y="162" class="t t-s t-m" style="font-size:11px" text-anchor="start">no: corta con el primer</text>
+<text x="135" y="175" class="t t-s t-m" style="font-size:11px" text-anchor="start">separador que sirva</text>
+<rect x="70" y="184" width="260" height="46" rx="8" class="c-tra"/>
+<text x="200" y="203" class="t t-s t-b k-tra" style="font-size:13px" text-anchor="middle">1 · Encabezado</text>
+<text x="200" y="223" class="t t-s" style="font-size:12px" text-anchor="middle">## Sección</text>
+<path d="M200 230L200 244" class="ln" style="stroke-width:1.6" marker-end="url(#c05d3-m)"/>
+<rect x="70" y="244" width="260" height="46" rx="8" class="c-tra"/>
+<text x="200" y="263" class="t t-s t-b k-tra" style="font-size:13px" text-anchor="middle">2 · Párrafo</text>
+<text x="200" y="283" class="t t-s" style="font-size:12px" text-anchor="middle">línea en blanco</text>
+<path d="M200 290L200 304" class="ln" style="stroke-width:1.6" marker-end="url(#c05d3-m)"/>
+<rect x="70" y="304" width="260" height="46" rx="8" class="c-tra"/>
+<text x="200" y="323" class="t t-s t-b k-tra" style="font-size:13px" text-anchor="middle">3 · Oración</text>
+<text x="200" y="343" class="t t-s" style="font-size:12px" text-anchor="middle">punto y seguido</text>
+<path d="M200 350L200 364" class="ln" style="stroke-width:1.6" marker-end="url(#c05d3-m)"/>
+<rect x="70" y="364" width="260" height="46" rx="8" class="c-tra"/>
+<text x="200" y="383" class="t t-s t-b k-tra" style="font-size:13px" text-anchor="middle">4 · Palabra</text>
+<text x="200" y="403" class="t t-s" style="font-size:12px" text-anchor="middle">último recurso</text>
+<rect x="10" y="418" width="380" height="40" rx="8" class="caja"/>
+<text x="200" y="436" class="t t-s" style="font-size:12px" text-anchor="middle">cada pedazo que siga grande vuelve a la pregunta con el</text>
+<text x="200" y="452" class="t t-s" style="font-size:12px" text-anchor="middle">separador siguiente</text>
+<rect x="10" y="470" width="380" height="68" rx="8" class="c-fis"/>
+<text x="200" y="492" class="t t-s t-b k-fis" style="font-size:14px" text-anchor="middle">La excepción: las tablas</text>
+<text x="200" y="512" class="t t-s" style="font-size:12px" text-anchor="middle">nunca se cortan por la mitad de una fila</text>
+<text x="200" y="528" class="t t-s" style="font-size:12px" text-anchor="middle">si pasan del máximo, cada trozo repite la fila de encabezado</text>
+<rect x="10" y="550" width="380" height="52" rx="8" class="c-enl"/>
+<text x="200" y="572" class="t t-s t-b k-enl" style="font-size:14px" text-anchor="middle">Cada fragmento recuerda su ruta de títulos</text>
+<text x="200" y="592" class="t t-s t-mono" style="font-size:12px" text-anchor="middle">Política de reembolsos &gt; Pequeños comercios</text>
+</svg></div><figcaption><b>Partir por estructura: si cabe, no cortes.</b> Se toma el documento en Markdown y se pregunta si cabe en 300 palabras. Si cabe, es un fragmento. Si no, se corta con el primer separador que sirva: encabezado, párrafo, oración y, como último recurso, palabra; cada pedazo que sigue grande repite la pregunta con el separador siguiente. Abajo, la excepción de las tablas, que no se cortan por la mitad de una fila, y la ruta de títulos que cada fragmento recuerda.</figcaption></figure><div class="prose"><p>Con esta partición (y la extracción con estructura del capítulo 4), la <code>v1</code> de la tubería llegó a <b>0,66</b> de exhaustividad en los cinco primeros resultados, un <b>rango recíproco medio</b> (<i>Mean Reciprocal Rank</i>, <b>MRR</b>) de <b>0,55</b> y una fidelidad (<i>faithfulness</i>, qué tanto la respuesta se apoya en lo recuperado) de <b>0,78</b>, frente a 0,58, 0,49 y 0,71 del prototipo. En términos de preguntas son 8 más de las 100 con respuesta que ahora aparecen entre los cinco primeros. <code>Q-027</code> está entre ellas: la tabla de <code>POL-FIN-020</code> viaja ahora entera, con su encabezado, en un solo fragmento.</p></div></section>
+<section><h2>Partición semántica: cortar donde cambia el tema</h2><div class="prose"><p>Una tercera idea es no usar la estructura que el autor puso sino la que tiene el significado. La <b>partición semántica</b> (<i>semantic chunking</i>) convierte cada oración en un vector, mide la similitud entre oraciones vecinas y corta donde esa similitud cae: donde la lectura pasa de un tema a otro. LlamaIndex la documenta como <code>SemanticSplitterNodeParser</code> y atribuye la idea a Greg Kamradt; elige los puntos de corte con un umbral sobre un percentil de las distancias entre oraciones consecutivas (95 en su ejemplo).</p></div><figure class="fig fig-comparacion" id="05-diagrama-4"><div class="lienzo"><svg viewBox="0 0 400 468" role="img" aria-label="Partición semántica con ocho oraciones. Las cuatro primeras hablan de reembolsos y las cuatro últimas de cargos por reconexión. El gráfico muestra la similitud entre cada oración y la siguiente, con valores ilustrativos: alta entre oraciones del mismo tema y baja, 0,31, entre la cuarta y la quinta, donde cambia el tema. La partición semántica corta donde la similitud cae por debajo del umbral y deja dos fragmentos.">
+<defs><marker id="c05d4-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="10" y="20" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="start">CORTAR DONDE CAMBIA EL TEMA (VALORES</text>
+<text x="10" y="34" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="start">ILUSTRATIVOS)</text>
+<rect x="19" y="54" width="40" height="32" rx="8" class="c-red"/>
+<text x="39" y="75" class="t t-s t-b k-red" style="font-size:13px" text-anchor="middle">S1</text>
+<rect x="65" y="54" width="40" height="32" rx="8" class="c-red"/>
+<text x="85" y="75" class="t t-s t-b k-red" style="font-size:13px" text-anchor="middle">S2</text>
+<rect x="111" y="54" width="40" height="32" rx="8" class="c-red"/>
+<text x="131" y="75" class="t t-s t-b k-red" style="font-size:13px" text-anchor="middle">S3</text>
+<rect x="157" y="54" width="40" height="32" rx="8" class="c-red"/>
+<text x="177" y="75" class="t t-s t-b k-red" style="font-size:13px" text-anchor="middle">S4</text>
+<rect x="203" y="54" width="40" height="32" rx="8" class="c-tra"/>
+<text x="223" y="75" class="t t-s t-b k-tra" style="font-size:13px" text-anchor="middle">S5</text>
+<rect x="249" y="54" width="40" height="32" rx="8" class="c-tra"/>
+<text x="269" y="75" class="t t-s t-b k-tra" style="font-size:13px" text-anchor="middle">S6</text>
+<rect x="295" y="54" width="40" height="32" rx="8" class="c-tra"/>
+<text x="315" y="75" class="t t-s t-b k-tra" style="font-size:13px" text-anchor="middle">S7</text>
+<rect x="341" y="54" width="40" height="32" rx="8" class="c-tra"/>
+<text x="361" y="75" class="t t-s t-b k-tra" style="font-size:13px" text-anchor="middle">S8</text>
+<text x="108" y="104" class="t t-s t-m" style="font-size:12px" text-anchor="middle">reembolsos</text>
+<text x="292" y="104" class="t t-s t-m" style="font-size:12px" text-anchor="middle">reconexión</text>
+<path d="M14 304L386 304" class="ln" style="stroke-width:1.4"/>
+<rect x="48" y="164.6" width="28" height="139.4" rx="3" class="c-enl"/>
+<text x="62" y="158.6" class="t t-s" style="font-size:11px" text-anchor="middle">0,82</text>
+<text x="62" y="319" class="t t-s t-m" style="font-size:11px" text-anchor="middle">S1-S2</text>
+<rect x="94" y="171.4" width="28" height="132.6" rx="3" class="c-enl"/>
+<text x="108" y="165.4" class="t t-s" style="font-size:11px" text-anchor="middle">0,78</text>
+<text x="108" y="319" class="t t-s t-m" style="font-size:11px" text-anchor="middle">S2-S3</text>
+<rect x="140" y="159.5" width="28" height="144.5" rx="3" class="c-enl"/>
+<text x="154" y="153.5" class="t t-s" style="font-size:11px" text-anchor="middle">0,85</text>
+<text x="154" y="319" class="t t-s t-m" style="font-size:11px" text-anchor="middle">S3-S4</text>
+<rect x="186" y="251.3" width="28" height="52.7" rx="3" class="c-apl"/>
+<text x="200" y="245.3" class="t t-s" style="font-size:11px" text-anchor="middle">0,31</text>
+<text x="200" y="319" class="t t-s t-m" style="font-size:11px" text-anchor="middle">S4-S5</text>
+<rect x="232" y="168" width="28" height="136" rx="3" class="c-enl"/>
+<text x="246" y="162" class="t t-s" style="font-size:11px" text-anchor="middle">0,80</text>
+<text x="246" y="319" class="t t-s t-m" style="font-size:11px" text-anchor="middle">S5-S6</text>
+<rect x="278" y="173.1" width="28" height="130.9" rx="3" class="c-enl"/>
+<text x="292" y="167.1" class="t t-s" style="font-size:11px" text-anchor="middle">0,77</text>
+<text x="292" y="319" class="t t-s t-m" style="font-size:11px" text-anchor="middle">S6-S7</text>
+<rect x="324" y="162.9" width="28" height="141.1" rx="3" class="c-enl"/>
+<text x="338" y="156.9" class="t t-s" style="font-size:11px" text-anchor="middle">0,83</text>
+<text x="338" y="319" class="t t-s t-m" style="font-size:11px" text-anchor="middle">S7-S8</text>
+<path d="M14 219L386 219" class="ln ln-d" style="stroke-width:1.4"/>
+<text x="386" y="214" class="t t-s t-m" style="font-size:11px" text-anchor="end">umbral</text>
+<text x="200" y="338" class="t t-s t-m" style="font-size:12px" text-anchor="middle">similitud entre cada oración y la siguiente</text>
+<rect x="10" y="356" width="185" height="56" rx="8" class="c-red"/>
+<text x="102.5" y="380" class="t t-s t-b k-red" style="font-size:13px" text-anchor="middle">Fragmento 1</text>
+<text x="102.5" y="400" class="t t-s" style="font-size:12px" text-anchor="middle">S1 a S4: reembolsos</text>
+<rect x="205" y="356" width="185" height="56" rx="8" class="c-tra"/>
+<text x="297.5" y="380" class="t t-s t-b k-tra" style="font-size:13px" text-anchor="middle">Fragmento 2</text>
+<text x="297.5" y="400" class="t t-s" style="font-size:12px" text-anchor="middle">S5 a S8: reconexión</text>
+<text x="200" y="430" class="t t-s t-m" style="font-size:12px" text-anchor="middle">cuesta un embedding por oración y no mira los encabezados del</text>
+<text x="200" y="446" class="t t-s t-m" style="font-size:12px" text-anchor="middle">documento</text>
+</svg></div><figcaption><b>Cortar donde cambia el tema (valores ilustrativos).</b> Ocho oraciones: las cuatro primeras hablan de reembolsos y las cuatro últimas de cargos por reconexión. Las barras muestran la similitud entre cada oración y la siguiente: alta dentro de un tema y baja (0,31) entre la cuarta y la quinta, donde cambia. La partición semántica corta ahí y deja dos fragmentos.</figcaption></figure><div class="prose"><p>Tiene sentido cuando <b>el texto no trae estructura</b>: la transcripción de una llamada, un correo largo, un manual escaneado y convertido a texto corrido. Tiene costos y riesgos: se calcula un vector por oración al indexar (más caro que contar caracteres); el umbral es una perilla que cambia los resultados y que hay que ajustar por corpus; produce fragmentos de tamaños muy dispares, algunos de una sola oración y otros de media página; y como ve solo el significado de las oraciones, ignora una tabla o un encabezado que la extracción ya había resuelto mejor.</p><p>Los documentos de la empresa ficticia, en cambio, <b>ya tienen estructura</b>: títulos, secciones, tablas. En el piloto la partición semántica no se probó, porque el conjunto dorado no mostraba preguntas perdidas por falta de estructura, y esa es la regla: entra como candidata cuando el análisis de fallas encuentra documentos sin títulos que se parten mal, no porque suene más inteligente. Que una estrategia use embeddings no la hace mejor: se compara contra la estructura con las mismas preguntas.</p></div></section>
+<section><h2>Padre e hijo: buscar pedazos chicos y entregar la sección completa</h2><div class="prose"><p>Los dos trabajos del fragmento (buscar y responder) piden tamaños opuestos. <b>Padre e hijo</b> (<i>parent-child</i>, también <i>small-to-big</i>) resuelve la tensión con dos niveles: se parte el documento en <b>hijos</b> chicos, de una o dos frases, con los que se busca; cada hijo recuerda a su <b>padre</b>, la sección o el documento que lo contiene; y al modelo se le entrega el padre. Se busca con precisión y se responde con contexto.</p><p>El caso de los comercios lo muestra. El hijo «Para pequeños comercios, el reembolso se hace como nota de crédito en la factura siguiente, con el mismo tope» es el más parecido a la pregunta «¿y para los comercios?», pero <b>solo</b> no dice cuál es el tope. Su padre, la política completa, trae «hasta 100 USD».</p></div><figure class="fig fig-flujo" id="05-diagrama-5"><div class="lienzo"><svg viewBox="0 0 400 534" role="img" aria-label="Padre e hijo. La pregunta busca entre los hijos, que son pedazos chicos de una sección: el hijo 1 dice hasta 100 USD, el hijo 2 dice que los mayores los aprueba finanzas y el hijo 3 dice que los pequeños comercios reciben una nota de crédito con el mismo tope. El hijo 3 es el más parecido a la pregunta, pero solo no dice el monto. Como cada hijo apunta a su padre, la sección completa, al modelo llega el padre con los tres hijos y el monto.">
+<defs><marker id="c05d5-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="10" y="20" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="start">PADRE E HIJO: SE BUSCA LO CHICO, SE ENTREGA LO</text>
+<text x="10" y="34" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="start">COMPLETO</text>
+<rect x="190" y="52" width="200" height="38" rx="8" class="d-casa"/>
+<text x="290" y="75" class="t t-s t-b k-casa" style="font-size:13px" text-anchor="middle">Pregunta del usuario</text>
+<path d="M300 90L300 118" class="ln" style="stroke-width:1.6" marker-end="url(#c05d5-m)"/>
+<text x="292" y="108" class="t t-s" style="font-size:11px" text-anchor="end">busca entre hijos</text>
+<rect x="10" y="118" width="380" height="240" rx="10" class="caja" style="stroke-dasharray:6 4"/>
+<text x="22" y="138" class="t t-s t-b" style="font-size:12px" text-anchor="start">Padre: la sección «Reembolsos» (hasta 300 palabras)</text>
+<rect x="22" y="158" width="356" height="52" rx="8" class="c-red"/>
+<text x="200" y="180" class="t t-s t-b k-red" style="font-size:13px" text-anchor="middle">Hijo 1</text>
+<text x="200" y="200" class="t t-s" style="font-size:12px" text-anchor="middle">«hasta 100 USD con el motivo registrado»</text>
+<rect x="22" y="218" width="356" height="52" rx="8" class="c-red"/>
+<text x="200" y="240" class="t t-s t-b k-red" style="font-size:13px" text-anchor="middle">Hijo 2</text>
+<text x="200" y="260" class="t t-s" style="font-size:12px" text-anchor="middle">«los mayores los aprueba finanzas»</text>
+<rect x="22" y="278" width="356" height="52" rx="8" class="c-apl"/>
+<text x="200" y="300" class="t t-s t-b k-apl" style="font-size:13px" text-anchor="middle">Hijo 3 (el hallado)</text>
+<text x="200" y="320" class="t t-s" style="font-size:12px" text-anchor="middle">«comercios: nota de crédito, mismo tope»</text>
+<text x="200" y="346" class="t t-s t-m" style="font-size:12px" text-anchor="middle">cada hijo guarda la dirección de su padre</text>
+<path d="M200 358L200 386" class="ln" style="stroke-width:1.6" marker-end="url(#c05d5-m)"/>
+<rect x="60" y="386" width="280" height="52" rx="8" class="c-tra"/>
+<text x="200" y="408" class="t t-s t-b k-tra" style="font-size:13px" text-anchor="middle">Al modelo llega el padre entero</text>
+<text x="200" y="428" class="t t-s" style="font-size:12px" text-anchor="middle">los tres hijos, con el monto</text>
+<rect x="10" y="452" width="185" height="72" rx="8" class="caja"/>
+<text x="102.5" y="476" class="t t-s t-b" style="font-size:13px" text-anchor="middle">Solo el hijo 3</text>
+<text x="102.5" y="496" class="t t-s" style="font-size:12px" text-anchor="middle">«con el mismo tope»: ¿de qué</text>
+<text x="102.5" y="512" class="t t-s" style="font-size:12px" text-anchor="middle">monto?</text>
+<rect x="205" y="452" width="185" height="72" rx="8" class="c-enl"/>
+<text x="297.5" y="476" class="t t-s t-b k-enl" style="font-size:13px" text-anchor="middle">Con el padre</text>
+<text x="297.5" y="496" class="t t-s" style="font-size:12px" text-anchor="middle">la regla completa: hasta 100</text>
+<text x="297.5" y="512" class="t t-s" style="font-size:12px" text-anchor="middle">USD</text>
+</svg></div><figcaption><b>Padre e hijo: se busca lo chico, se entrega lo completo.</b> La pregunta busca entre los hijos, pedazos chicos de una sección: el hijo 1 dice «hasta 100 USD», el 2 dice que los mayores los aprueba finanzas y el 3, el hallado, que los pequeños comercios reciben una nota de crédito con el mismo tope. Como cada hijo guarda la dirección de su padre, al modelo llega el padre entero, con el monto. Abajo, la diferencia entre entregar solo el hijo y entregar el padre.</figcaption></figure><div class="prose"><p>Hay variantes que se parecen y conviene no confundir. LlamaIndex tiene un partidor jerárquico (<code>HierarchicalNodeParser</code>, con tamaños de 2048, 512 y 128 en su ejemplo) y un recuperador que fusiona automáticamente (<code>AutoMergingRetriever</code>): cuando se recuperan la mayoría de los hijos de un padre, devuelve el padre en lugar de los hijos. Otras bibliotecas ofrecen recuperadores de «documento padre». El principio es el mismo; cambian el criterio de cuándo subir al padre y a qué nivel.</p><p>Cuesta tres cosas:</p><ul><li><b>Más texto para el modelo.</b> El padre es más largo que el hijo, y cada token de entrada se paga. Si dos hijos de la misma sección están entre los resultados, hay que entregar el padre una sola vez, no dos.</li><li><b>Más espacio en el índice</b>, porque hay que guardar los hijos para buscar y los padres para entregar (aunque el texto de los padres puede vivir una sola vez, en otra tabla).</li><li><b>Permisos heredados.</b> El padre y el hijo deben tener <b>exactamente</b> la misma lista de control de acceso (<i>access control list</i>, ACL). Si un padre incluye un párrafo que el hijo no incluía y que la persona no puede ver, el padre es una fuga. En el diseño de la empresa el permiso es del documento, así que no hay diferencia; pero cuando un documento mezcla párrafos con permisos distintos, el padre no puede ser el documento.</li></ul></div><div class="lab" id="05-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Padre e hijo: busca con pedazos chicos y mira qué contexto recibe el modelo con y sin la sección padre</h3></div><p class="hint">Elige la pregunta de los comercios y deja «Solo el hijo»: ¿qué le falta al modelo? Cambia a «El padre» y compara las palabras entregadas. Vuelve al hijo, marca la frase de contexto y mira si alcanza sin entregar todo el padre. Prueba después Q-027 con k = 1: ¿qué hijo aparece primero y por qué?</p><style>
+[id="05-lab-2"] .rg05l2-lista{display:grid;gap:6px}
+[id="05-lab-2"] .rg05l2-h{display:grid;gap:3px;border:1px solid var(--line);border-radius:8px;background:var(--card);padding:6px 9px;font:500 .78rem/1.4 var(--f-display)}
+[id="05-lab-2"] .rg05l2-h.top{border-color:var(--accent);background:var(--accent-soft)}
+[id="05-lab-2"] .rg05l2-h .c{font:700 .7rem var(--f-mono);color:var(--muted);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+[id="05-lab-2"] .rg05l2-h .x{font:500 .76rem/1.4 var(--f-mono);white-space:pre-wrap;overflow-wrap:anywhere}
+[id="05-lab-2"] .rg05l2-h .ctx{font:400 .74rem/1.35 var(--f-display);color:var(--accent);font-style:italic}
+[id="05-lab-2"] .rg05l2-bar{height:8px;border-radius:4px;background:var(--grid);overflow:hidden}
+[id="05-lab-2"] .rg05l2-bar i{display:block;height:100%;background:var(--accent)}
+[id="05-lab-2"] .rg05l2-rot{font:700 .7rem var(--f-display);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);display:block;margin-bottom:5px}
+[id="05-lab-2"] .rg05l2-en{border:1.5px solid var(--accent);border-radius:8px;padding:8px 10px;background:var(--card);font:500 .78rem/1.4 var(--f-mono);white-space:pre-wrap;overflow-wrap:anywhere}
+[id="05-lab-2"] .rg05l2-pr{display:grid;gap:4px;margin:0;padding:0;list-style:none;font:500 .84rem/1.3 var(--f-display)}
+[id="05-lab-2"] .rg05l2-pr li{padding:4px 8px;border-radius:6px}
+[id="05-lab-2"] .rg05l2-pr li.si{background:var(--good-soft);color:var(--good)}
+[id="05-lab-2"] .rg05l2-pr li.no{background:var(--warm-soft);color:var(--warm)}
+</style>
+<div class="opciones">
+  <label>Pregunta
+    <select id="rg05l2-q">
+      <option value="q1">Q-001 · ¿Hasta qué monto puedo aprobar un reembolso por cobro duplicado?</option>
+      <option value="com">¿Cómo se reembolsa a un pequeño comercio y hasta qué monto?</option>
+      <option value="q27">Q-027 · ¿Cuánto cuesta reconectar a un comercio?</option>
+      <option value="q14">Q-014 · ¿Qué significa el error E-214?</option>
+    </select></label>
+  <label>Qué recibe el modelo
+    <select id="rg05l2-e">
+      <option value="hijo">Solo el hijo que se encontró</option>
+      <option value="padre">El padre del hijo (todo el documento)</option>
+    </select></label>
+</div>
+<div class="ctls">
+  <label class="ctl">Hijos que se recuperan (k) <output id="rg05l2-ko">1</output><input type="range" id="rg05l2-k" min="1" max="3" step="1" value="1"></label>
+</div>
+<label style="display:flex;gap:8px;align-items:center;font:500 .88rem var(--f-display)"><input type="checkbox" id="rg05l2-c"> Anteponer a cada hijo una frase de contexto (recuperación con contexto)</label>
+<div>
+  <span class="rg05l2-rot">Hijos ordenados por parecido con la pregunta</span>
+  <div class="rg05l2-lista" id="rg05l2-lista"></div>
+</div>
+<div>
+  <span class="rg05l2-rot">Lo que llega al modelo</span>
+  <div class="rg05l2-en" id="rg05l2-en"></div>
+</div>
+<ul class="rg05l2-pr" id="rg05l2-pr"></ul>
+<div class="readout texto" id="rg05l2-out" aria-live="polite"></div>
+<p class="hint">El parecido cuenta las palabras que la pregunta comparte con cada hijo, con más peso a las raras: es un modelo sencillo que simula la búsqueda. Las frases de contexto están escritas a mano, como si las hubiera escrito un modelo.</p></div></section>
+<section><h2>Recuperación con contexto (<i>contextual retrieval</i>): una frase que sitúa cada pedazo</h2><div class="prose"><p>El problema de fondo del fragmento chico es que <b>pierde su documento</b>. «La empresa creció un 3 % respecto del trimestre anterior» no dice qué empresa ni qué trimestre. La <b>recuperación con contexto</b> (<i>contextual retrieval</i>), publicada por Anthropic en septiembre de 2024, resuelve eso de manera directa: por cada fragmento, un modelo de lenguaje recibe el documento completo y el fragmento, y escribe una frase corta (de 50 a 100 tokens, según el artículo) que lo sitúa en el documento. Esa frase se <b>antepone</b> al fragmento y el resultado se usa en las dos búsquedas: para calcular el vector (<i>contextual embeddings</i>) y para armar el índice de palabras con BM25 (<i>Best Matching 25</i>, el puntaje de la búsqueda léxica del capítulo 9) (<i>contextual BM25</i>).</p></div><figure class="fig fig-flujo" id="05-diagrama-6"><div class="lienzo"><svg viewBox="0 0 400 524" role="img" aria-label="Recuperación con contexto. Por cada fragmento, un modelo barato recibe el documento completo y el fragmento y escribe una frase que sitúa el fragmento en el documento. Esa frase se antepone al fragmento. El fragmento con contexto se guarda en dos índices: el de vectores, para la búsqueda semántica, y el de palabras, para BM25. Se calcula una sola vez al indexar; al consultar no hay llamadas extra al modelo.">
+<defs><marker id="c05d6-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="10" y="20" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="start">UNA FRASE QUE SITÚA CADA FRAGMENTO EN SU</text>
+<text x="10" y="34" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="start">DOCUMENTO</text>
+<rect x="10" y="52" width="185" height="56" rx="8" class="d-casa"/>
+<text x="102.5" y="76" class="t t-s t-b k-casa" style="font-size:13px" text-anchor="middle">Documento completo</text>
+<text x="102.5" y="96" class="t t-s" style="font-size:12px" text-anchor="middle">POL-FIN-012, versión 4</text>
+<rect x="205" y="52" width="185" height="56" rx="8" class="c-enl"/>
+<text x="297.5" y="68" class="t t-s t-b k-enl" style="font-size:13px" text-anchor="middle">Fragmento</text>
+<text x="297.5" y="88" class="t t-s" style="font-size:12px" text-anchor="middle">«…nota de crédito… con el</text>
+<text x="297.5" y="104" class="t t-s" style="font-size:12px" text-anchor="middle">mismo tope»</text>
+<path d="M102 108L170 136" class="ln" style="stroke-width:1.6" marker-end="url(#c05d6-m)"/>
+<path d="M297 108L230 136" class="ln" style="stroke-width:1.6" marker-end="url(#c05d6-m)"/>
+<rect x="60" y="136" width="280" height="52" rx="8" class="c-tra"/>
+<text x="200" y="158" class="t t-s t-b k-tra" style="font-size:13px" text-anchor="middle">Modelo barato por la puerta</text>
+<text x="200" y="178" class="t t-s" style="font-size:12px" text-anchor="middle">una llamada por fragmento</text>
+<path d="M200 188L200 212" class="ln" style="stroke-width:1.6" marker-end="url(#c05d6-m)"/>
+<rect x="10" y="212" width="380" height="68" rx="8" class="c-fis"/>
+<text x="200" y="234" class="t t-s t-b k-fis" style="font-size:13px" text-anchor="middle">Frase de contexto (50 a 100 tokens)</text>
+<text x="200" y="254" class="t t-s" style="font-size:12px" text-anchor="middle">«Este fragmento es de POL-FIN-012, v4: trata a los pequeños</text>
+<text x="200" y="270" class="t t-s" style="font-size:12px" text-anchor="middle">comercios frente al tope de 100 USD por cobro duplicado.»</text>
+<path d="M200 280L200 306" class="ln" style="stroke-width:1.6" marker-end="url(#c05d6-m)"/>
+<text x="210" y="298" class="t t-s" style="font-size:12px" text-anchor="start">se antepone</text>
+<rect x="10" y="306" width="380" height="52" rx="8" class="c-enl"/>
+<text x="200" y="328" class="t t-s t-b k-enl" style="font-size:13px" text-anchor="middle">Fragmento con contexto</text>
+<text x="200" y="348" class="t t-s" style="font-size:12px" text-anchor="middle">frase + texto original: esto es lo que se indexa</text>
+<path d="M110 358L100 388" class="ln" style="stroke-width:1.6" marker-end="url(#c05d6-m)"/>
+<path d="M290 358L300 388" class="ln" style="stroke-width:1.6" marker-end="url(#c05d6-m)"/>
+<rect x="10" y="388" width="185" height="60" rx="8" class="c-tra"/>
+<text x="102.5" y="414" class="t t-s t-b k-tra" style="font-size:13px" text-anchor="middle">Índice de vectores</text>
+<text x="102.5" y="434" class="t t-s" style="font-size:12px" text-anchor="middle">búsqueda por significado</text>
+<rect x="205" y="388" width="185" height="60" rx="8" class="c-red"/>
+<text x="297.5" y="414" class="t t-s t-b k-red" style="font-size:13px" text-anchor="middle">Índice de palabras</text>
+<text x="297.5" y="434" class="t t-s" style="font-size:12px" text-anchor="middle">BM25, búsqueda léxica</text>
+<rect x="10" y="462" width="380" height="52" rx="8" class="caja"/>
+<text x="200" y="484" class="t t-s t-b" style="font-size:14px" text-anchor="middle">Se paga una vez, al indexar</text>
+<text x="200" y="504" class="t t-s" style="font-size:12px" text-anchor="middle">al consultar no hay ninguna llamada extra al modelo</text>
+</svg></div><figcaption><b>Una frase que sitúa cada fragmento en su documento.</b> Un modelo barato, por la puerta de modelos, recibe el documento completo y el fragmento y escribe una frase de contexto. Esa frase se antepone al fragmento, y el fragmento con contexto es lo que se indexa en los dos índices: el de vectores y el de palabras. Se paga una sola vez, al indexar: al consultar no hay llamadas extra al modelo.</figcaption></figure><div class="prose"><p>En el ejemplo de la empresa ficticia, el fragmento «Para pequeños comercios… con el mismo tope» pasa a empezar con «Este fragmento es de <code>POL-FIN-012</code>, versión 4: trata a los pequeños comercios frente al tope de 100 USD por cobro duplicado». Ahora el vector y el índice de palabras ven «100 USD» y «cobro duplicado», y la pregunta sobre comercios y monto encuentra su fragmento.</p><p><b>Qué midieron los autores.</b> Con sus propios conjuntos (código, ficción, artículos científicos) y buscando los 20 primeros fragmentos, la tasa de recuperaciones fallidas bajó de 5,7 % a 3,7 % solo con embeddings contextuales (−35 %), a 2,9 % al sumar BM25 contextual (−49 %) y a 1,9 % al agregar un reordenador (−67 %). Es un resultado de ellos, con sus datos, no una garantía para los tuyos; el propio artículo recomienda correr siempre la evaluación. Y recuerda su primera recomendación, que se olvida: si tu base de conocimiento cabe en unos 200.000 tokens (unas 500 páginas), la forma más simple es ponerla entera en el prompt, sin generación aumentada por recuperación (<i>retrieval-augmented generation</i>, RAG). La de la empresa ficticia son 42.000 páginas, así que no es el caso.</p><p><b>Qué cuesta.</b> Una llamada al modelo por fragmento, y cada llamada incluye el documento completo. Con las cifras de la empresa ficticia: si un documento promedia unos 17.500 tokens (42.000 páginas, unos 500 tokens por página, sobre 1.200 documentos), y cada llamada lleva el documento, el fragmento (hasta unos 400 tokens) y unas 100 de instrucciones, son unos 18.000 tokens de entrada por llamada; sobre 52.000 fragmentos, unos <b>936 millones</b> de tokens de entrada. Con <code>enterprise-fast</code> (0,20 USD por millón de entrada) son <b>187,20 USD</b>, y con 80 tokens de salida por frase (0,80 USD por millón) otros <b>3,33 USD</b>: unos 190,50 USD sin caché de prompts, una sola vez. Es poco dinero para lo que mejora, pero bastante trabajo: 52.000 llamadas que se paralelizan, que hay que reintentar si fallan y que se repiten cada vez que cambian el documento o la instrucción. El artículo de Anthropic calcula 1,02 USD por millón de tokens de documento con la caché de prompts (<i>prompt caching</i>), que evita reenviar el mismo documento en cada llamada; si la puerta de modelos la ofrece, el costo cae en esa proporción. Ese es un cálculo de ellos, con precios de 2024.</p><p><b>Qué riesgos trae.</b> Es texto <b>derivado</b> del documento y se trata como tal:</p><ul><li>El documento completo viaja al modelo que escribe las frases. Si es <code>confidencial</code>, solo puede ir a modelos aprobados por la puerta, con contrato sin retención (la excluyente de Irene Castaño). Se genera <b>después</b> de la puerta de ingesta del capítulo 4, nunca antes.</li><li>La frase puede repetir datos personales del documento. Se guarda en la misma fila que su fragmento para que un borrado los alcance a los dos (capítulo 8).</li><li>Cambiar el modelo o la instrucción cambia el texto que se vectoriza, y obliga a reindexar (capítulo 6).</li><li>Un modelo puede equivocarse en la frase. Una frase que afirme «versión 3» sobre un fragmento de la versión 4 es peor que ninguna: se revisa una muestra a mano.</li></ul><p>Hay una versión sin modelo, mucho más barata: anteponer a cada fragmento el título del documento y su ruta de secciones, que ya están en los metadatos. No cubre lo que solo el modelo sabe («trata a los pequeños comercios frente al tope de 100 USD»), pero se puede probar el mismo día y sin costo por token.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Padre e hijo y contexto sobre el mismo minicorpus</h3></div><p>Con <code>particion.py</code> en la misma carpeta y el entorno del ejercicio anterior, vas a comparar cuatro maneras de entregar el texto: el fragmento por estructura, solo el hijo, el hijo con su padre y el fragmento con una frase de contexto. Las frases de contexto están escritas a mano en el programa, como si las hubiera escrito un modelo.</p><ol class="steps"><li><span>Guarda este programa como <code>contexto.py</code>:</span></li></ol><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">"""Padre e hijo y recuperacion con contexto, sobre el minicorpus de particion.py (que debe estar en la misma carpeta)."""</span>
+<span class="ln">import re</span>
+<span class="ln"></span>
+<span class="ln">from sklearn.feature_extraction.text import TfidfVectorizer</span>
+<span class="ln">from sklearn.metrics.pairwise import cosine_similarity</span>
+<span class="ln"></span>
+<span class="ln">from particion import DOCUMENTOS, PREGUNTAS, analizador, partir_por_estructura</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def hijos_de(texto):</span>
+<span class="ln">    """Hijos: un parrafo corto o una fila de la tabla. Cada hijo recuerda a su padre (el documento)."""</span>
+<span class="ln">    hijos = []</span>
+<span class="ln">    for bloque in re.split(r"\n\s*\n", texto.strip()):</span>
+<span class="ln">        if bloque.startswith("|"):</span>
+<span class="ln">            hijos += [fila for fila in bloque.splitlines() if not fila.startswith("|---")]</span>
+<span class="ln">        elif not bloque.startswith("#"):</span>
+<span class="ln">            hijos.append(bloque.strip())</span>
+<span class="ln">    return hijos</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def buscar(consulta, textos):</span>
+<span class="ln">    v = TfidfVectorizer(analyzer=analizador)</span>
+<span class="ln">    m = v.fit_transform(textos)</span>
+<span class="ln">    return cosine_similarity(v.transform([consulta]), m)[0].argsort()[::-1]</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def responde(entregado, debe):</span>
+<span class="ln">    return all(d in entregado for d in debe)</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln"># Lo que escribiria el modelo al situar cada fragmento en su documento (aqui, a mano).</span>
+<span class="ln">CONTEXTO = {</span>
+<span class="ln">    "Pequeños comercios": "Este fragmento es de la política de reembolsos POL-FIN-012, versión 4: "</span>
+<span class="ln">                          "trata a los pequeños comercios frente al tope de 100 USD por cobro duplicado.",</span>
+<span class="ln">    "E-214": "Este fragmento es de MAN-TEC-044, códigos de error del equipo del cliente: explica el error E-214.",</span>
+<span class="ln">}</span>
+<span class="ln"></span>
+<span class="ln"># Corpus de busqueda de cada variante</span>
+<span class="ln">fragmentos = [(d, f) for d, t in DOCUMENTOS.items() for f in partir_por_estructura(t)]</span>
+<span class="ln">hijos = [(d, h) for d, t in DOCUMENTOS.items() for h in hijos_de(t)]</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def con_contexto(texto):</span>
+<span class="ln">    for clave, frase in CONTEXTO.items():</span>
+<span class="ln">        if clave in texto.splitlines()[0]:</span>
+<span class="ln">            return frase + "\n" + texto</span>
+<span class="ln">    return texto</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">variantes = {}</span>
+<span class="ln"># a) fragmento por estructura (la v1 de la tuberia)</span>
+<span class="ln">variantes["a) fragmento por estructura"] = (</span>
+<span class="ln">    [t for _, t in fragmentos], [t for _, t in fragmentos])</span>
+<span class="ln"># b) buscar hijos y entregar el hijo</span>
+<span class="ln">variantes["b) hijo (buscar y entregar el hijo)"] = ([t for _, t in hijos], [t for _, t in hijos])</span>
+<span class="ln"># c) buscar hijos y entregar el padre (el documento entero)</span>
+<span class="ln">variantes["c) hijo buscado, padre entregado"] = (</span>
+<span class="ln">    [t for _, t in hijos], [DOCUMENTOS[d] for d, _ in hijos])</span>
+<span class="ln"># d) fragmento por estructura con una frase de contexto, para buscar y para entregar</span>
+<span class="ln">ctx = [con_contexto(t) for _, t in fragmentos]</span>
+<span class="ln">variantes["d) fragmento con contexto"] = (ctx, ctx)</span>
+<span class="ln"></span>
+<span class="ln">print(f"{'variante':&lt;38} {'acierto@1':&gt;9}  {'palabras entregadas (media)':&gt;28}")</span>
+<span class="ln">for nombre, (para_buscar, para_entregar) in variantes.items():</span>
+<span class="ln">    aciertos, palabras, fallas = 0, 0, []</span>
+<span class="ln">    for pregunta, debe in PREGUNTAS:</span>
+<span class="ln">        mejor = buscar(pregunta, para_buscar)[0]</span>
+<span class="ln">        entregado = para_entregar[mejor]</span>
+<span class="ln">        if responde(entregado, debe):</span>
+<span class="ln">            aciertos += 1</span>
+<span class="ln">        else:</span>
+<span class="ln">            fallas.append(pregunta)</span>
+<span class="ln">        palabras += len(entregado.split())</span>
+<span class="ln">    print(f"{nombre:&lt;38} {aciertos}/{len(PREGUNTAS):&lt;7} {palabras / len(PREGUNTAS):&gt;28.0f}")</span>
+<span class="ln">    for f in fallas:</span>
+<span class="ln">        print(f"    no queda la respuesta completa: {f}")</span>
+<span class="ln"></span>
+<span class="ln">pregunta = PREGUNTAS[1][0]</span>
+<span class="ln">print(f"\nPregunta: {pregunta}")</span>
+<span class="ln">mejor = buscar(pregunta, variantes["b) hijo (buscar y entregar el hijo)"][0])[0]</span>
+<span class="ln">print("Hijo encontrado   :", hijos[mejor][1])</span>
+<span class="ln">print("Padre que se entrega empieza con:", DOCUMENTOS[hijos[mejor][0]].splitlines()[0])</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 82 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><ol class="steps" start="2" style="counter-reset:st 1"><li><span>Córrelo:</span></li></ol><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><div class="cmd-l"><code>python contexto.py</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>python3 contexto.py</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps" start="3" style="counter-reset:st 2"><li><span>Borra la entrada <code>"Pequeños comercios"</code> del diccionario <code>CONTEXTO</code> y vuelve a correrlo. Después cambia la frase de contexto de <code>E-214</code> por una que diga «versión 3» y mira si cambia algo.</span></li></ol><p><b>Qué observar:</b> el fragmento por estructura (a) acierta 5 de 6, con 38 palabras entregadas en promedio, y falla la pregunta de los pequeños comercios: el fragmento no trae «100 USD». Entregar solo el hijo (b) baja a 4 de 6, con 19 palabras: además de esa pregunta falla la de reconexión, porque el hijo más parecido a la pregunta es la frase que presenta la tabla («Reconectar un servicio cortado…») y no la fila «Comercio | 12», que queda segunda: separadas, ninguna de las dos contesta. Buscar con el hijo y entregar el padre (c) acierta 6 de 6, pero entrega 60 palabras en promedio: es la más completa y la más cara. La frase de contexto (d) también acierta 6 de 6 con 48 palabras: el costo está en generar las frases, no en entregarlas. Al borrar la frase de los comercios, (d) vuelve a fallar esa pregunta. En un corpus de ocho fragmentos todo esto es una demostración, no una medición: la decisión se toma con las 100 preguntas del conjunto dorado.</p></div></section>
+<section><h2>Elegir con datos: el mismo conjunto dorado con tres estrategias</h2><div class="prose"><p>Las estrategias de este capítulo no se eligen por gusto: se comparan con el mismo conjunto, la misma búsqueda y un cambio por vez. En la empresa ficticia pasaron por la evaluación cuatro configuraciones, con sus resultados sobre las 100 preguntas con respuesta del <code>conjunto-dorado-v1</code>:</p><div class="tbl"><table><thead><tr><th>Versión</th><th>Qué cambió</th><th>Exhaustividad@5</th><th>MRR</th><th>Fidelidad</th></tr></thead><tbody><tr><td>v0</td><td>Tamaño fijo de 1.000 caracteres, solo vectores, 3 fragmentos</td><td>0,58</td><td>0,49</td><td>0,71</td></tr><tr><td>v1</td><td>Extracción con estructura y partición por encabezados (hasta 300 palabras, tablas enteras)</td><td>0,66</td><td>0,55</td><td>0,78</td></tr><tr><td>v2</td><td>Búsqueda híbrida (<i>hybrid search</i>: palabras y vectores juntos) con fusión por rango recíproco, RRF (capítulo 9)</td><td>0,74</td><td>0,61</td><td>0,80</td></tr><tr><td>v3</td><td>Reordenador (<i>reranker</i>): recuperar 50, entregar 5 (capítulo 9); es el punto de partida de la v4</td><td>0,83</td><td>0,71</td><td>0,86</td></tr><tr><td>v4</td><td>v3 con recuperación con contexto</td><td>0,87</td><td>0,74</td><td>0,88</td></tr></tbody></table></div><p>Cada comparación válida es entre filas vecinas del mismo tipo: de la v0 a la v1 cambia la partición (con la extracción, como se explicó en el capítulo 4), y de la v3 a la v4 solo cambia el texto que se indexa. No se debe comparar la v1 con la v4 como si toda la diferencia viniera de la partición: en el medio están la búsqueda híbrida y el reordenador del capítulo 9 (v2 y v3), que son los que aportan la mayor parte del salto.</p><p>La v4 llegó <b>por una razón concreta</b> y no por moda. Con la v3 en 0,83, quedaban 17 de las 100 preguntas sin su respuesta en los cinco primeros. Al leerlas una por una, Adrián encontró un patrón: varias eran fragmentos que, sin su documento, no decían de qué hablaban (el caso de los comercios, el de un procedimiento cuyo título nombraba el equipo y el párrafo no). Esa lectura de fallas, y no la lista de técnicas de moda, fue lo que justificó el costo de las 52.000 llamadas y de reindexar. Con la v4, 87 de 100 aparecen entre los cinco primeros: <b>4 preguntas más</b>, la fidelidad sube de 0,86 a 0,88 y el MRR de 0,71 a 0,74. Con 100 preguntas, una pregunta vale un punto, así que 4 puntos son modestos y con un margen de ruido: por eso se miraron también las preguntas que cambiaron, no solo el promedio, y se comprobó que ninguna de las categorías de permisos o abstención empeoraba.</p><p>La partición semántica y el padre e hijo <b>no entraron</b> en la tubería: no se probaron con números porque el análisis de fallas no las pedía. Un árbol de decisión práctico, para cuando el análisis de fallas vuelva a abrirse:</p><ol class="steps"><li><span>La respuesta existe pero <b>partida entre dos fragmentos</b>: revisa los cortes (estructura, tablas enteras, solape) antes que cualquier otra cosa.</span></li><li><span>El fragmento correcto <b>no dice de qué habla</b>: recuperación con contexto, o primero el título y la ruta de secciones.</span></li><li><span>El fragmento se encuentra bien, pero <b>el modelo necesita lo que está alrededor</b>: padre e hijo, o más k.</span></li><li><span><b>No hay estructura</b> que aprovechar (transcripciones, texto corrido): partición semántica como candidata.</span></li><li><span>Si ninguna de las anteriores explica la falla, <b>el problema no es la partición</b>: mira la extracción (capítulo 4), la búsqueda (capítulo 9) o la propia pregunta (capítulo 10).</span></li></ol></div><div class="caso"><b>Un caso real</b><p>Un equipo de un operador FTTH de la región probó tres tamaños de fragmento sobre el manual de soluciones de averías de su asistente interno y se quedó con el de 512 palabras porque «traía más contexto». Dos meses después, las respuestas sobre un código de error mezclaban pasos de dos procedimientos distintos: el fragmento grande abarcaba el final de uno y el comienzo del siguiente, y su vector se parecía a ambos. Volvieron a un corte por secciones, con un máximo mucho menor, y agregaron al conjunto de pruebas una pregunta por cada procedimiento largo. La lección que anotaron no fue «los fragmentos chicos son mejores», sino que el tamaño se había elegido por intuición y sin medirlo.</p></div><div class="ml"><b>En la práctica</b><p><b>Un lunes con las 100 preguntas.</b> Adrián Cuéllar corre el conjunto dorado con la partición por encabezados y la exhaustividad sube de 0,58 a 0,66; Rubén Aldana le pide que anote cuáles de las 8 preguntas ganadas dependen de tablas. Semanas más tarde, con la búsqueda híbrida y el reordenador ya en la tubería (0,83), Adrián lee las 17 preguntas que siguen sin su respuesta y propone la recuperación con contexto; antes de gastar los 190 USD y la noche de indexación, Rubén exige una prueba con 50 fragmentos y una lectura de las frases generadas. Valeria Quintero aprueba al ver que ninguna categoría empeora. Irene Castaño agrega una condición: la generación de las frases pasa por la puerta de modelos y respeta la clasificación de cada documento.</p></div></section>
+<section><h2>La práctica recomendada</h2><div class="prose"><p>La práctica recomendada: <b>El fragmento ideal se encuentra solo y se entiende solo.</b></p><p>Parte por estructura, mantén las tablas enteras, agrega contexto cuando el análisis de fallas lo pida y no cambies nada sin que el conjunto dorado diga que mejoró y que nada empeoró.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿Por qué el tamaño del fragmento tiene que equilibrar dos trabajos distintos?</summary><p>Para buscar conviene un fragmento chico, con una sola idea, cuyo vector la represente bien; para responder conviene uno con contexto suficiente. Uno muy chico pierde el contexto («con el mismo tope») y uno muy grande mezcla temas y gasta espacio del modelo.</p></details><details><summary>¿Qué tres fallas tiene cortar por tamaño fijo y qué parche se usa?</summary><p>Corta frases por la mitad, separa lo que va junto (un encabezado de su tabla) y junta lo que no va junto. El solapamiento repite el final del fragmento anterior, a costa de guardar texto dos veces y de resultados casi duplicados.</p></details><details><summary>Un solape de 40 palabras sobre fragmentos de 300, ¿qué parte del texto repite?</summary><p>40 de 300, un 13,3 %, de modo que el índice guarda y calcula esa parte dos veces.</p></details><details><summary>¿Qué cuatro reglas siguió la partición por estructura de la tubería?</summary><p>Hasta 300 palabras, corte en un encabezado y no a mitad de idea, tablas enteras (con la fila de encabezado repetida si hay que partirlas) y ruta de títulos como metadato.</p></details><details><summary>¿Cuándo tiene sentido la partición semántica y por qué no se usó en el piloto?</summary><p>Cuando el texto no tiene estructura (transcripciones, texto corrido). No se usó porque los documentos ya tienen títulos y tablas y el conjunto dorado no mostraba preguntas perdidas por falta de estructura.</p></details><details><summary>En padre e hijo, ¿por qué el padre debe tener los mismos permisos que el hijo?</summary><p>Porque al modelo se le entrega el padre: si trae texto que la persona no podía ver, hay una fuga aunque el hijo hallado fuera permitido.</p></details><details><summary>¿Cuánto cuesta, como máximo, generar el contexto de los 52.000 fragmentos con <code>enterprise-fast</code>, según los supuestos del capítulo?</summary><p>Unos 190,50 USD (936 millones de tokens de entrada a 0,20 USD por millón más 4,16 millones de salida a 0,80), una sola vez y sin caché de prompts, más el trabajo de las 52.000 llamadas y de repetirlas cuando cambie el documento o la instrucción.</p></details><details><summary>¿Por qué no se puede atribuir a la partición toda la diferencia entre la v1 y la v4?</summary><p>Porque entre ellas se agregaron la búsqueda híbrida y el reordenador; la comparación válida de la recuperación con contexto es v3 contra v4.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué es un token y por qué el límite de 512 tokens de un modelo de embeddings no equivale a 512 palabras?<small>Pista: busca «BPE tokenizer subword tokens vs words».</small></li><li>¿Qué es la longitud máxima de entrada de un modelo de embeddings y qué pasa con el texto de un fragmento que la excede?<small>Pista: busca «embedding model max sequence length truncation».</small></li><li>¿Qué es MinHash y cómo detecta fragmentos casi duplicados, como los que produce el solapamiento?<small>Pista: busca «MinHash near-duplicate detection».</small></li><li>En la partición semántica, ¿qué pasa con los cortes si subes el percentil de 95 a 99, y qué tamaños de fragmento resultan en un texto largo sin estructura?<small>Pista: busca «semantic chunking breakpoint percentile threshold».</small></li><li>¿Qué margen de azar tiene una exhaustividad de 0,87 medida con 100 preguntas?<small>Pista: busca «Wilson score interval proportion».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://www.anthropic.com/engineering/contextual-retrieval" target="_blank" rel="noopener">Introducing Contextual Retrieval <small>el artículo de Anthropic (septiembre de 2024) con el método y sus mediciones, en inglés</small></a><a class="vid" href="https://python.langchain.com/api_reference/text_splitters/character/langchain_text_splitters.character.RecursiveCharacterTextSplitter.html" target="_blank" rel="noopener">RecursiveCharacterTextSplitter <small>el partidor recursivo de LangChain, en inglés</small></a><a class="vid" href="https://docs.llamaindex.ai/en/stable/module_guides/loading/node_parsers/modules/" target="_blank" rel="noopener">Node parsers de LlamaIndex <small>semántico, jerárquico y otros, en inglés</small></a><a class="vid" href="https://docs.llamaindex.ai/en/stable/examples/retrievers/auto_merging_retriever/" target="_blank" rel="noopener">Auto-merging retriever <small>padre e hijo con fusión automática, en inglés</small></a><a class="vid" href="https://docling-project.github.io/docling/concepts/chunking/" target="_blank" rel="noopener">Docling: chunking <small>los partidores jerárquico e híbrido, con la repetición del encabezado de tablas, en inglés</small></a><a class="vid" href="https://docs.unstructured.io/open-source/concepts/document-elements" target="_blank" rel="noopener">Unstructured: documento y elementos <small>tipos de elementos y metadatos, en inglés</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+  var raiz=document.querySelector('[id="05-lab-1"]');
+  var $=function(s){return raiz.querySelector(s);};
+  var H0='POL-FIN-012 Política de reembolsos (versión 4)';
+  var H1='Reembolsos por cobro duplicado';
+  var P1='El centro de atención aprueba reembolsos por cobro duplicado de hasta 100 USD con el motivo registrado; los mayores los aprueba finanzas con el comprobante del cobro.';
+  var H2='Pequeños comercios';
+  var P2='Para pequeños comercios, el reembolso se hace como nota de crédito en la factura siguiente, con el mismo tope.';
+  var DOC=H0+'\n\n'+H1+'\n'+P1+'\n\n'+H2+'\n'+P2;
+  var LIM=[0,DOC.indexOf(H2),DOC.length];
+  var PRUEBAS=[
+    {t:'Q-001 «¿Hasta qué monto puedo aprobar un reembolso por cobro duplicado?»: «centro de atención» y «hasta 100 USD» juntos',f:function(x){return x.indexOf('centro de atención')>=0&&x.indexOf('hasta 100 USD')>=0;}},
+    {t:'Comercios: «nota de crédito» y «mismo tope» juntos',f:function(x){return x.indexOf('nota de crédito')>=0&&x.indexOf('mismo tope')>=0;}}
+  ];
+  var MARCAS=['hasta 100 USD','nota de crédito en la factura siguiente, con el mismo tope'];
+  function unidades(ini,fin){
+    var u=[],a=ini,i;
+    for(i=ini;i<fin;i++){
+      var c=DOC.charAt(i),sig=DOC.charAt(i+1);
+      var corte=(c==='\n')||((c==='.'||c===';')&&(i+1>=fin||/\s/.test(sig)));
+      if(corte){u.push([a,i+1]);a=i+1;}
+    }
+    if(a<fin)u.push([a,fin]);
+    var r=[];
+    u.forEach(function(x){
+      if(!DOC.slice(x[0],x[1]).trim()&&r.length)r[r.length-1][1]=x[1];else r.push(x.slice());});
+    return r;
+  }
+  function empaquetar(ini,fin,max){
+    var res=[],ua=unidades(ini,fin),a=null,b=null;
+    ua.forEach(function(u){
+      if(a===null){a=u[0];b=u[1];}
+      else if(u[1]-a<=max){b=u[1];}
+      else{res.push([a,b]);a=u[0];b=u[1];}
+      while(b-a>max){res.push([a,a+max]);a=a+max;}
+    });
+    if(a!==null&&b>a)res.push([a,b]);
+    return res;
+  }
+  function partir(est,max,solape){
+    var r=[],i;
+    if(est==='fijo'){
+      var paso=Math.max(1,max-solape);
+      for(i=0;i<DOC.length;i+=paso){r.push([i,Math.min(DOC.length,i+max)]);if(i+max>=DOC.length)break;}
+    }else if(est==='oracion'){r=empaquetar(0,DOC.length,max);}
+    else{
+      for(i=0;i<LIM.length-1;i++){
+        var a=LIM[i],b=LIM[i+1];
+        if(b-a<=max)r.push([a,b]);else r=r.concat(empaquetar(a,b,max));
+      }
+    }
+    return r.filter(function(x){return DOC.slice(x[0],x[1]).trim().length>0;});
+  }
+  function corta(x){
+    var ini=x[0],fin=x[1],antes=DOC.slice(0,ini).replace(/[ \t]+$/,''),fin_=DOC.slice(0,fin).replace(/[ \t]+$/,'');
+    var iniLimpio=ini===0||/[.;\n]$/.test(antes);
+    var finLimpio=fin>=DOC.length||/[.;\n]$/.test(fin_)||DOC.charAt(fin)==='\n';
+    return !iniLimpio||!finLimpio;
+  }
+  function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;');}
+  function marcar(t){
+    var h=esc(t);
+    MARCAS.forEach(function(m){h=h.split(esc(m)).join('<mark>'+esc(m)+'</mark>');});
+    return h.replace(/\n/g,'<i>↵</i>\n');
+  }
+  function pintar(){
+    var est=$('#rg05l1-e').value,max=+$('#rg05l1-s').value,sol=+$('#rg05l1-v').value;
+    if(sol>=max){sol=max-10;}
+    $('#rg05l1-v').disabled=(est!=='fijo');
+    $('#rg05l1-so').textContent=max;
+    $('#rg05l1-vo').textContent=est==='fijo'?sol:'no aplica';
+    var fr=partir(est,max,est==='fijo'?sol:0);
+    var total=0,cortes=0;
+    var h=fr.map(function(x,i){
+      var t=DOC.slice(x[0],x[1]),c=corta(x),ok=PRUEBAS.some(function(p){return p.f(t);});
+      total+=t.length;if(c)cortes++;
+      return '<div class="rg05l1-f'+(ok?' ok':'')+'"><div class="rg05l1-cab"><span>Fragmento '+(i+1)+' · '+t.length+' car.</span>'+(ok?'<span class="rg05l1-chip v">trae una respuesta entera</span>':'')+(c?'<span class="rg05l1-chip a">empieza o termina a mitad de frase</span>':'')+'</div><div class="rg05l1-tx">'+marcar(t)+'</div></div>';}).join('');
+    $('#rg05l1-fr').innerHTML=h;
+    var res=PRUEBAS.map(function(p){return {t:p.t,ok:fr.some(function(x){return p.f(DOC.slice(x[0],x[1]));})};});
+    $('#rg05l1-pr').innerHTML=res.map(function(r){return '<li class="'+(r.ok?'si':'no')+'">'+(r.ok?'Entera en un fragmento: ':'Partida entre fragmentos: ')+r.t+'</li>';}).join('');
+    var enteras=res.filter(function(r){return r.ok;}).length;
+    var extra=Math.round((total/DOC.length-1)*100);
+    var m='<b>'+fr.length+' fragmento'+(fr.length===1?'':'s')+'</b>, '+enteras+' de 2 respuestas enteras, '+cortes+' con un corte a mitad de frase';
+    if(est==='fijo'&&extra>0)m+='; el solapamiento repite un '+extra+' % del texto';
+    m+='. ';
+    if(fr.length===1)m+='Con un solo fragmento todo cabe, pero ya no estás partiendo: cada búsqueda trae el documento entero.';
+    else if(est==='fijo'&&enteras<2&&cortes>0)m+='Mueve el solapamiento o el tamaño: el corte cae donde cae el conteo, no donde termina la idea.';
+    else if(est==='estructura'&&enteras===2)m+='Los encabezados dejan cada idea en su fragmento, y el tamaño máximo solo actúa si una sección no cabe.';
+    else if(est==='estructura')m+='Con un máximo tan chico, la sección no cabe y la estrategia baja a las oraciones.';
+    else m+='Compara con la estrategia por estructura al mismo tamaño.';
+    $('#rg05l1-out').innerHTML='<span>'+m+'</span>';
+  }
+  Array.prototype.forEach.call(raiz.querySelectorAll('select,input'),function(el){el.addEventListener('input',pintar);el.addEventListener('change',pintar);});
+  pintar();
+})();
+</script>
+<script>
+(function(){
+  var raiz=document.querySelector('[id="05-lab-2"]');
+  var $=function(s){return raiz.querySelector(s);};
+  var DOCS={
+    'POL-FIN-012':'# POL-FIN-012 Política de reembolsos (versión 4)\nEl centro de atención aprueba reembolsos por cobro duplicado de hasta 100 USD con el motivo registrado; los mayores los aprueba finanzas con el comprobante del cobro.\nPara pequeños comercios, el reembolso se hace como nota de crédito en la factura siguiente, con el mismo tope.',
+    'POL-FIN-020':'# POL-FIN-020 Cargos por reconexión\nReconectar un servicio cortado por falta de pago tiene un cargo que depende del plan.\n| Hogar básico | 5 | 24 h después del pago |\n| Hogar plus | 5 | 24 h después del pago |\n| Comercio | 12 | 24 h después del pago |',
+    'MAN-TEC-044':'# MAN-TEC-044 Códigos de error del equipo del cliente\nE-214: sin sincronía con la red; revisar el cable de entrada y reiniciar el equipo. Si persiste, abrir una orden de trabajo.\nE-210: equipo sin energía; revisar el cargador y la toma de corriente.'
+  };
+  var HIJOS=[
+    {d:'POL-FIN-012',t:'El centro de atención aprueba reembolsos por cobro duplicado de hasta 100 USD con el motivo registrado; los mayores los aprueba finanzas con el comprobante del cobro.',c:'Este fragmento es de POL-FIN-012, v4: la regla general de reembolsos por cobro duplicado.'},
+    {d:'POL-FIN-012',t:'Para pequeños comercios, el reembolso se hace como nota de crédito en la factura siguiente, con el mismo tope.',c:'Este fragmento es de POL-FIN-012, v4: trata a los pequeños comercios frente al tope de 100 USD por cobro duplicado.'},
+    {d:'POL-FIN-020',t:'Reconectar un servicio cortado por falta de pago tiene un cargo que depende del plan.',c:'Este fragmento es de POL-FIN-020, cargos por reconexión: introduce la tabla de cargos por plan.'},
+    {d:'POL-FIN-020',t:'| Hogar básico | 5 | 24 h después del pago |',c:'Este fragmento es de POL-FIN-020, cargos por reconexión: la fila del plan Hogar básico.'},
+    {d:'POL-FIN-020',t:'| Hogar plus | 5 | 24 h después del pago |',c:'Este fragmento es de POL-FIN-020, cargos por reconexión: la fila del plan Hogar plus.'},
+    {d:'POL-FIN-020',t:'| Comercio | 12 | 24 h después del pago |',c:'Este fragmento es de POL-FIN-020, cargos por reconexión: la fila del plan Comercio, con el cargo por reconectar.'},
+    {d:'MAN-TEC-044',t:'E-214: sin sincronía con la red; revisar el cable de entrada y reiniciar el equipo. Si persiste, abrir una orden de trabajo.',c:'Este fragmento es de MAN-TEC-044, códigos de error del equipo del cliente: explica el error E-214.'},
+    {d:'MAN-TEC-044',t:'E-210: equipo sin energía; revisar el cargador y la toma de corriente.',c:'Este fragmento es de MAN-TEC-044, códigos de error del equipo del cliente: explica el error E-210.'}
+  ];
+  var PREG={
+    q1:{p:'¿Hasta qué monto puedo aprobar un reembolso por cobro duplicado sin pedirle autorización a finanzas?',debe:['hasta 100 USD']},
+    com:{p:'¿Cómo se reembolsa a un pequeño comercio y hasta qué monto?',debe:['nota de crédito','100 USD']},
+    q27:{p:'¿Cuánto cuesta reconectar a un comercio?',debe:['Comercio | 12']},
+    q14:{p:'¿Qué significa el error E-214?',debe:['E-214','sin sincronía']}
+  };
+  function sinTildes(t){return t.normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();}
+  function toks(t){return (sinTildes(t).match(/[a-z0-9]+/g)||[]).map(function(x){return x.slice(0,6);});}
+  function ordenar(pregunta,usarCtx){
+    var docs=HIJOS.map(function(h){return toks(usarCtx?h.c+' '+h.t:h.t);});
+    var N=docs.length,df={};
+    docs.forEach(function(d){var s={};d.forEach(function(w){s[w]=1;});Object.keys(s).forEach(function(w){df[w]=(df[w]||0)+1;});});
+    var q=toks(pregunta);
+    var puntos=docs.map(function(d,i){
+      var s=0;q.forEach(function(w){if(d.indexOf(w)>=0)s+=Math.log(1+N/(df[w]||N));});return {i:i,s:s};});
+    return puntos.sort(function(a,b){return b.s-a.s||a.i-b.i;});
+  }
+  function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;');}
+  function pintar(){
+    var qk=$('#rg05l2-q').value,modo=$('#rg05l2-e').value,k=+$('#rg05l2-k').value,ctx=$('#rg05l2-c').checked;
+    $('#rg05l2-ko').textContent=k;
+    var Q=PREG[qk],ord=ordenar(Q.p,ctx),max=ord[0].s||1;
+    var top=ord.slice(0,k).map(function(o){return o.i;});
+    $('#rg05l2-lista').innerHTML=ord.slice(0,5).map(function(o,r){
+      var h=HIJOS[o.i];
+      return '<div class="rg05l2-h'+(top.indexOf(o.i)>=0?' top':'')+'"><div class="c"><span>#'+(r+1)+' · padre: '+h.d+'</span><span>'+o.s.toFixed(2).replace('.',',')+'</span></div>'+
+        (ctx?'<div class="ctx">'+esc(h.c)+'</div>':'')+'<div class="x">'+esc(h.t)+'</div><div class="rg05l2-bar"><i style="width:'+Math.round(o.s/max*100)+'%"></i></div></div>';}).join('');
+    var entrega=[];
+    if(modo==='padre'){
+      var vistos={};
+      top.forEach(function(i){var d=HIJOS[i].d;if(!vistos[d]){vistos[d]=1;entrega.push(DOCS[d]);}});
+    }else{
+      top.forEach(function(i){entrega.push((ctx?HIJOS[i].c+'\n':'')+HIJOS[i].t);});
+    }
+    var texto=entrega.join('\n---\n');
+    $('#rg05l2-en').textContent=texto;
+    var palabras=texto.split(/\s+/).filter(Boolean).length;
+    var falta=Q.debe.filter(function(d){return texto.indexOf(d)<0;});
+    $('#rg05l2-pr').innerHTML=Q.debe.map(function(d){var ok=texto.indexOf(d)>=0;return '<li class="'+(ok?'si':'no')+'">'+(ok?'Está: ':'Falta: ')+'«'+esc(d)+'»</li>';}).join('');
+    var m;
+    if(!falta.length)m='<b>El modelo recibe lo necesario</b> con '+palabras+' palabras'+(modo==='padre'?' (el padre trae el documento completo)':'')+'.';
+    else m='<b>Al modelo le falta '+(falta.length>1?'parte de la respuesta':'la respuesta')+'</b> ('+palabras+' palabras recibidas): no llega «'+esc(falta.join('», «'))+'». ';
+    if(falta.length&&modo==='hijo'&&!ctx)m+='Prueba la frase de contexto o entregar el padre.';
+    else if(falta.length&&k===1)m+='Sube k a 2 o 3: la búsqueda puede traer otros hijos, a costa de más texto.';
+    else if(!falta.length&&modo==='padre')m+=' El costo es el texto de más: compara con entregar solo el hijo.';
+    else if(!falta.length&&ctx&&modo==='hijo')m+=' La frase de contexto devolvió el dato que el hijo solo no traía, sin entregar todo el documento.';
+    $('#rg05l2-out').innerHTML='<span>'+m+'</span>';
+  }
+  Array.prototype.forEach.call(raiz.querySelectorAll('select,input'),function(el){el.addEventListener('input',pintar);el.addEventListener('change',pintar);});
+  pintar();
+})();
+</script>
+</body>
+</html>

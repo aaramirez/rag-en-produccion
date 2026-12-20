@@ -1,0 +1,595 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Opciones de implementación · RAG en producción · RAG en producción</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Cómo construir, asegurar y operar un sistema de generación aumentada por recuperación (RAG) que responde con los documentos de la empresa: las opciones de implementación (servicio administrado, plataforma abierta, framework o a la medida), la evaluación primero, la tubería de indexación (documentos, partición, embeddings, base vectorial, frescura), la tubería de consulta (búsqueda híbrida, reordenamiento, reescritura, citas, RAG agéntico y GraphRAG) y la seguridad y la privacidad de punta a punta: permisos, datos personales, borrado, ataques y operación.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="opciones-de-implementacion">
+<header class="topbar"><a class="brand" href="index.html">RAG en <b>producción</b></a><span class="eyebrow">Curso visual e interactivo · Datos e inteligencia artificial</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 02 DE 16</span><h1>Cuatro maneras de implementarlo: servicio administrado, plataforma abierta, framework o a la medida</h1><p class="lede">Antes de elegir una base vectorial hay una decisión anterior: cuánto de la tubería se compra hecha, cuánto se instala y cuánto se programa. Cada respuesta cambia dónde viven los datos de la empresa y quién puede leerlos. Este capítulo compara las cuatro maneras con requisitos escritos y deja la lista de opciones del curso.</p><p class="descargas"><a href="02-opciones-de-implementacion.md" download>Descargar en Markdown (.md)</a><a href="curso-completo.md" download>El curso completo (.md)</a></p></header>
+<section><div class="prose"><p><b>Viernes 12 de marzo de 2027.</b> Once días después del «50 USD», Rubén Aldana presenta a Valeria Quintero una hoja con dos columnas. A la izquierda, cuatro maneras de llevar el prototipo a producción. A la derecha, lo que Irene Castaño, de seguridad y gobierno, pide que se cumpla sea cual sea la elegida. Valeria no pregunta cuál es la mejor; pregunta cuál se queda sin las que Irene excluye, y cuánto trabajo le deja al equipo. Esa conversación es este capítulo. Los productos que aparecen son ejemplos públicos del mercado a diciembre de 2026, comprobados en su documentación oficial, y <b>no son recomendaciones</b>; la historia es ficticia.</p></div></section>
+<section><h2>Servicios administrados de las nubes: bases de conocimiento, búsqueda y recuperación agéntica como servicio</h2><div class="analogia"><b>Imagínalo así</b><p>Hay tres maneras de comer: pedir comida hecha, comprar los ingredientes ya picados o cocinar desde cero. Pedir es lo más rápido y lo que menos controlas (no ves la cocina). Cocinar desde cero te da control total y te cuesta cada tarde. Las cuatro opciones de este capítulo son puntos del mismo menú.</p></div><div class="prose"><p>Un <b>servicio administrado</b> (<i>managed service</i>) es una tubería de generación aumentada por recuperación (<i>retrieval-augmented generation</i>, RAG) que opera un proveedor de nube: tú le indicas las fuentes y lo configuras; él extrae, parte, calcula los embeddings, guarda el índice y responde búsquedas por una API (<i>application programming interface</i>, interfaz de programación). Tres ejemplos de la documentación oficial a diciembre de 2026:</p><ul><li><b>Amazon Bedrock Knowledge Bases</b> (AWS). Su documentación lo describe como una solución de RAG lista para usar: preprocesa los documentos en fragmentos, los convierte en embeddings, los escribe en un índice vectorial y, en cada consulta, recupera y aumenta el mensaje que se envía al modelo. El índice puede vivir en un almacén que tú creas: la guía lista OpenSearch (gestionado o sin servidores), Amazon S3 Vectors, Aurora PostgreSQL, Neptune Analytics (para GraphRAG, la recuperación sobre un grafo de conocimiento, <i>knowledge graph</i>; capítulo 12) y también Pinecone, Redis Enterprise Cloud y MongoDB Atlas. Admite filtros por metadatos. Ver <a href="https://docs.aws.amazon.com/bedrock/latest/userguide/kb-how-it-works.html" target="_blank" rel="noopener">cómo funcionan las bases de conocimiento</a> y <a href="https://docs.aws.amazon.com/bedrock/latest/userguide/knowledge-base-setup.html" target="_blank" rel="noopener">los almacenes vectoriales admitidos</a>.</li><li><b>Azure AI Search</b>, hoy documentado como <b>Foundry IQ (Azure AI Search)</b> (Microsoft). Es un servicio de búsqueda con consultas de texto completo, vectoriales, híbridas y multimodales, y con enriquecimiento con IA al indexar (partición y vectorización). Para el RAG agente-a-agente ofrece <b>recuperación agéntica</b> (<i>agentic retrieval</i>): una «base de conocimiento» que descompone la pregunta en subconsultas, recupera en paralelo de varias fuentes, reordena y devuelve evidencia o una respuesta (la documentación la marca como disponible, con algunas capacidades en versión preliminar). La seguridad por documento (listas de control de acceso, <i>access control list</i>, ACL, nativas) está disponible de forma general para ciertas fuentes (Blob, ADLS Gen2 —<i>Azure Data Lake Storage Gen2</i>, almacenamiento de datos de Azure— y SharePoint indexado) y en versión preliminar para otras; para un sistema de identidad propio se usan filtros de seguridad. Ver <a href="https://learn.microsoft.com/en-us/azure/search/search-what-is-azure-search" target="_blank" rel="noopener">la introducción</a>.</li><li><b>RAG Engine</b> (Google Cloud), ubicado en la documentación bajo la plataforma Gemini. Gestiona la ingesta desde Cloud Storage o Drive, la partición, los embeddings, la indexación en un corpus y la recuperación para fundamentar las respuestas. Su página dice que las claves gestionadas por el cliente (<i>customer-managed encryption keys</i>, CMEK) y los perímetros de servicio (<i>VPC Service Controls</i>, VPC-SC) se admiten, y que la residencia de datos no se admite; además, en algunas regiones el acceso exige estar en una lista de autorizados, y la tabla de regiones marca cada una como disponibilidad general, lista de autorizados o versión preliminar. Es el tipo de línea que hay que leer antes de elegir. Ver <a href="https://docs.cloud.google.com/vertex-ai/generative-ai/docs/rag-overview" target="_blank" rel="noopener">la descripción general</a>.</li></ul><p>Lo que <b>ganas</b>: una tubería funcionando en días, sin operar servidores de búsqueda, con la seguridad y los registros de una nube que ya usas. Lo que <b>resta</b>: la partición y la extracción son las del servicio (con sus perillas), los modelos de embeddings y de reordenamiento suelen ser los de su catálogo, y los nombres, las regiones y las capacidades cambian: dos de los tres servicios aparecen hoy en su documentación bajo una marca o una plataforma nueva (Azure AI Search como Foundry IQ; RAG Engine bajo la plataforma Gemini). Los permisos por documento y la evaluación siguen siendo tuyos en cualquiera de los tres.</p></div><figure class="fig fig-arquitectura" id="02-diagrama-2"><div class="lienzo"><svg viewBox="0 0 400 549" role="img" aria-label="Un servicio administrado de una nube por dentro. Las fuentes de datos alimentan un conector del servicio; el servicio parte el texto, calcula los embeddings con un modelo de su catálogo y los guarda en un almacén vectorial que puede estar en tu cuenta. Tu aplicación llama a una interfaz de recuperación o de recuperación y generación y le pasa el contexto a un modelo. Del lado de la empresa quedan los permisos, la evaluación y la puerta de modelos.">
+<defs><marker id="c02d2-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="14" y="19" class="t t-xs t-b t-m" style="font-size:11px;" text-anchor="start">SERVICIO ADMINISTRADO: LO QUE HACE Y LO QUE</text>
+<text x="14" y="33" class="t t-xs t-b t-m" style="font-size:11px;" text-anchor="start">SIGUE SIENDO TUYO</text>
+<text x="14" y="58" class="t t-b k-fis" style="font-size:13px;" text-anchor="start">AL INDEXAR</text>
+<rect x="14" y="64" width="372" height="51" rx="8" class="c-fis"/>
+<text x="200" y="85.4" class="t t-b k-fis" style="font-size:14px;" text-anchor="middle">Fuentes</text>
+<text x="200" y="103.7" class="t t-s" style="font-size:12px;" text-anchor="middle">almacenamiento, SharePoint, web</text>
+<path d="M200 115L200 129" class="ln" style="stroke-width:1.6" marker-end="url(#c02d2-m)"/>
+<rect x="14" y="129" width="372" height="66" rx="8" class="c-tra"/>
+<text x="200" y="150.4" class="t t-b k-tra" style="font-size:14px;" text-anchor="middle">El servicio administrado</text>
+<text x="200" y="168.7" class="t t-s" style="font-size:12px;" text-anchor="middle">conector · partición · embeddings con un modelo de su</text>
+<text x="200" y="183.7" class="t t-s" style="font-size:12px;" text-anchor="middle">catálogo · recuperación (a veces agéntica)</text>
+<path d="M200 195L200 209" class="ln" style="stroke-width:1.6" marker-end="url(#c02d2-m)"/>
+<rect x="14" y="209" width="372" height="51" rx="8" class="c-red"/>
+<text x="200" y="230.4" class="t t-b k-red" style="font-size:14px;" text-anchor="middle">Almacén vectorial</text>
+<text x="200" y="248.7" class="t t-s" style="font-size:12px;" text-anchor="middle">OpenSearch, PostgreSQL, o el que traiga el servicio</text>
+<text x="14" y="288" class="t t-b k-apl" style="font-size:13px;" text-anchor="start">AL CONSULTAR</text>
+<rect x="14" y="294" width="372" height="66" rx="8" class="c-apl"/>
+<text x="200" y="315.4" class="t t-b k-apl" style="font-size:14px;" text-anchor="middle">Tu aplicación</text>
+<text x="200" y="333.7" class="t t-s" style="font-size:12px;" text-anchor="middle">llama a la recuperación del servicio y arma el</text>
+<text x="200" y="348.7" class="t t-s" style="font-size:12px;" text-anchor="middle">contexto</text>
+<path d="M200 360L200 374" class="ln" style="stroke-width:1.6" marker-end="url(#c02d2-m)"/>
+<rect x="14" y="374" width="372" height="51" rx="8" class="c-apl"/>
+<text x="200" y="395.4" class="t t-b k-apl" style="font-size:14px;" text-anchor="middle">Modelo de generación</text>
+<text x="200" y="413.7" class="t t-s" style="font-size:12px;" text-anchor="middle">del catálogo o por tu puerta</text>
+<rect x="14" y="441" width="372" height="96" rx="8" class="caja" style="fill:var(--warm-soft);stroke:var(--warm)"/>
+<text x="200" y="462.4" class="t t-b" style="font-size:14px;" text-anchor="middle">Siguen siendo tuyos</text>
+<text x="200" y="480.7" class="t t-s" style="font-size:12px;" text-anchor="middle">el conector de permisos por documento</text>
+<text x="200" y="495.7" class="t t-s" style="font-size:12px;" text-anchor="middle">el conjunto dorado</text>
+<text x="200" y="510.7" class="t t-s" style="font-size:12px;" text-anchor="middle">el borrado en todas las copias</text>
+<text x="200" y="525.7" class="t t-s" style="font-size:12px;" text-anchor="middle">el contrato y la región</text>
+</svg></div><figcaption><b>Un servicio administrado por dentro.</b> Las fuentes alimentan el conector del servicio, que parte el texto, calcula embeddings con un modelo de su catálogo y los guarda en un almacén vectorial que puede estar en tu cuenta. Tu aplicación llama a la recuperación y le pasa el contexto a un modelo. Abajo, lo que sigue siendo tuyo en esta opción: el conector de permisos por documento, el conjunto dorado, el borrado en todas las copias, y el contrato y la región.</figcaption></figure></section>
+<section><h2>Plataformas abiertas que se instalan: RAGFlow, Dify y similares</h2><div class="prose"><p>Una <b>plataforma abierta</b> (<i>open platform</i>) es una aplicación de código abierto que instalas y operas tú, con interfaz, y que trae casi toda la tubería: crear una base de conocimiento, subir documentos, probar preguntas y publicar un asistente.</p><ul><li><b>RAGFlow</b> es un motor de RAG de código abierto con licencia Apache-2.0. Su proyecto destaca la «comprensión profunda de documentos» para extraer conocimiento de formatos complejos (tablas, escaneos) y trae capacidades de agentes. Se despliega con contenedores o desde el código fuente. Ver <a href="https://github.com/infiniflow/ragflow" target="_blank" rel="noopener">el repositorio</a> y <a href="https://ragflow.io/docs/" target="_blank" rel="noopener">su documentación</a>.</li><li><b>Dify</b> es una plataforma de código abierto para crear flujos de trabajo, agentes y tuberías de RAG con un editor visual, que se usa en su nube o se autoaloja. Su licencia es la «Dify Open Source License», descrita como basada en Apache 2.0 con condiciones adicionales: hay que leerlas antes de adoptarla. Ver <a href="https://github.com/langgenius/dify" target="_blank" rel="noopener">el repositorio</a> y <a href="https://docs.dify.ai/" target="_blank" rel="noopener">su documentación</a>.</li></ul><p>Las instalaciones de estas plataformas están documentadas con contenedores; en este curso se nombran como opción y <b>ninguna práctica depende de ellas</b>. Qué ganas: una interfaz para que un equipo no programador pruebe, extractores y particiones configurables sin escribir código, y los datos en tu infraestructura. Qué resta: una aplicación más que instalar, actualizar y asegurar; un modelo de permisos que hay que <b>comprobar</b> (si es por documento o solo por base de conocimiento, y cómo se sincroniza con tus fuentes); y la dependencia de su ritmo de cambios. Una plataforma resuelve muy bien «un equipo, una base de conocimiento»; el requisito de Irene, «una persona ve solo lo que ya podía abrir, documento por documento, en cuatro fuentes», es el que más hay que probar.</p></div></section>
+<section><h2>Frameworks para programar la tubería: LlamaIndex, Haystack y LangChain</h2><div class="prose"><p>Un <b>framework</b> (<i>framework</i>) es una biblioteca de componentes dentro de tu aplicación: lectores de documentos, particionadores, conectores a bases vectoriales, reordenadores y las piezas para unirlos. No se instala como servicio: se programa y se despliega con tu código.</p><ul><li><b>LlamaIndex</b>, de código abierto con licencia MIT, es un framework para construir aplicaciones de agentes de IA con datos propios. Ver <a href="https://docs.llamaindex.ai/" target="_blank" rel="noopener">su documentación</a>.</li><li><b>Haystack</b> (deepset), con licencia Apache-2.0, es un framework de orquestación de IA para aplicaciones con modelos de lenguaje, organizado en componentes y tuberías. Ver <a href="https://docs.haystack.deepset.ai/docs/intro" target="_blank" rel="noopener">su documentación</a>.</li><li><b>LangChain</b>, con licencia MIT, es un framework para construir agentes y aplicaciones con modelos de lenguaje, con interfaces estándar para modelos, embeddings y bases vectoriales; <b>LangGraph</b> es el marco de orquestación de bajo nivel de su ecosistema. Ver <a href="https://python.langchain.com/docs/introduction/" target="_blank" rel="noopener">su documentación</a>.</li></ul><p>Qué ganas: te evitas escribir los conectores y las piezas conocidas, la tubería queda en tu repositorio, se versiona y se prueba como cualquier código. Qué resta: eliges cada pieza (extractor, base, embeddings, reordenador) y las uniones son tuyas; la API del framework cambia con frecuencia y puede esconder lo que ocurre (con qué se parte, qué se envía a qué modelo) justo donde la privacidad lo necesita; y, como en las opciones anteriores, los permisos son tuyos. Para quienes además construyen agentes, la comparación de frameworks de agentes está en <a href="https://aaramirez.github.io/frameworks-de-agentes/temario.html" target="_blank" rel="noopener">Frameworks de agentes</a>.</p></div><figure class="fig fig-comparacion" id="02-diagrama-3"><div class="lienzo"><svg viewBox="0 0 400 648" role="img" aria-label="Plataforma abierta y framework. Arriba, una plataforma abierta se instala como un servicio con interfaz: tiene su extractor, su partición, su índice y su interfaz de conversación, y se configura. Abajo, un framework es una biblioteca dentro de tu aplicación: tú escribes la tubería uniendo componentes (lectores, particionadores, retrievers, reordenadores) y la operas con el resto de tu código.">
+<defs><marker id="c02d3-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="14" y="19" class="t t-xs t-b t-m" style="font-size:11px;" text-anchor="start">PLATAFORMA ABIERTA: SE INSTALA · FRAMEWORK: SE</text>
+<text x="14" y="33" class="t t-xs t-b t-m" style="font-size:11px;" text-anchor="start">PROGRAMA</text>
+<rect x="14" y="44" width="372" height="290" rx="8" class="c-red"/>
+<text x="200" y="64" class="t t-b k-red" style="font-size:13px;" text-anchor="middle">Plataforma abierta (RAGFlow, Dify)</text>
+<rect x="30" y="74" width="340" height="51" rx="8" class="caja"/>
+<text x="200" y="95.4" class="t t-b" style="font-size:14px;" text-anchor="middle">Interfaz y API</text>
+<text x="200" y="113.7" class="t t-s" style="font-size:12px;" text-anchor="middle">para crear bases y probar</text>
+<rect x="30" y="133" width="340" height="51" rx="8" class="caja"/>
+<text x="200" y="154.4" class="t t-b" style="font-size:14px;" text-anchor="middle">Extracción y partición</text>
+<text x="200" y="172.7" class="t t-s" style="font-size:12px;" text-anchor="middle">plantillas configurables</text>
+<rect x="30" y="192" width="340" height="51" rx="8" class="caja"/>
+<text x="200" y="213.4" class="t t-b" style="font-size:14px;" text-anchor="middle">Índice y recuperación</text>
+<text x="200" y="231.7" class="t t-s" style="font-size:12px;" text-anchor="middle">su motor de búsqueda</text>
+<rect x="30" y="251" width="340" height="51" rx="8" class="caja"/>
+<text x="200" y="272.4" class="t t-b" style="font-size:14px;" text-anchor="middle">Flujos y agentes</text>
+<text x="200" y="290.7" class="t t-s" style="font-size:12px;" text-anchor="middle">bloques visuales</text>
+<text x="200" y="322.85" class="t t-s t-m" style="font-size:11px;" text-anchor="middle">se instala, se actualiza y se opera como un servicio</text>
+<rect x="14" y="346" width="372" height="290" rx="8" class="c-apl"/>
+<text x="200" y="366" class="t t-b k-apl" style="font-size:13px;" text-anchor="middle">Framework (LlamaIndex, Haystack, LangChain)</text>
+<rect x="30" y="376" width="340" height="51" rx="8" class="caja"/>
+<text x="200" y="397.4" class="t t-b" style="font-size:14px;" text-anchor="middle">Tu aplicación</text>
+<text x="200" y="415.7" class="t t-s" style="font-size:12px;" text-anchor="middle">el código que escribes y pruebas</text>
+<rect x="30" y="435" width="340" height="51" rx="8" class="caja"/>
+<text x="200" y="456.4" class="t t-b" style="font-size:14px;" text-anchor="middle">Componentes</text>
+<text x="200" y="474.7" class="t t-s" style="font-size:12px;" text-anchor="middle">lectores, particionadores, retrievers</text>
+<rect x="30" y="494" width="340" height="51" rx="8" class="caja"/>
+<text x="200" y="515.4" class="t t-b" style="font-size:14px;" text-anchor="middle">Conectores</text>
+<text x="200" y="533.7" class="t t-s" style="font-size:12px;" text-anchor="middle">a tu base, tu modelo, tu extractor</text>
+<rect x="30" y="553" width="340" height="51" rx="8" class="caja"/>
+<text x="200" y="574.4" class="t t-b" style="font-size:14px;" text-anchor="middle">Tuberías</text>
+<text x="200" y="592.7" class="t t-s" style="font-size:12px;" text-anchor="middle">unidas en código, versionadas en git</text>
+<text x="200" y="624.85" class="t t-s t-m" style="font-size:11px;" text-anchor="middle">tú decides cada pieza y cómo se prueba</text>
+</svg></div><figcaption><b>Una plataforma abierta se instala; un framework se programa.</b> A la izquierda, una plataforma se opera como un servicio con interfaz, con su extractor, su partición, su índice y sus flujos. A la derecha, un framework es una biblioteca dentro de tu aplicación: tú escribes la tubería uniendo componentes, la versionas en git y decides cada pieza. En ambos casos la operación y los permisos son tuyos.</figcaption></figure></section>
+<section><h2>A la medida: un parser, un modelo de embeddings y una base que ya operas</h2><div class="prose"><p><b>A la medida</b> (<i>custom</i>) es elegir cada pieza abierta y unirlas con código propio, apoyándote en lo que la empresa ya opera. No significa escribir todo desde cero: significa que <b>tú</b> decides cada pieza y cada contrato entre ellas. Lo que sigue es lo que eligió Valeria el 12 de marzo, como ejemplos del mercado:</p><ul><li><b>Extractor:</b> un extractor abierto. <b>Docling</b> es un ejemplo: licencia MIT, nacido en IBM Research Zurich y hoy alojado en la LF AI &amp; Data Foundation, lee PDF, DOCX, PPTX, XLSX, HTML e imágenes y puede ejecutarse en local, algo que importa para datos sensibles (sus modelos tienen licencias propias que hay que revisar). Ver <a href="https://github.com/docling-project/docling" target="_blank" rel="noopener">Docling</a>; el capítulo 4 compara extractores.</li><li><b>Embeddings:</b> un modelo abierto multilingüe que corre en la infraestructura de la empresa (capítulo 6).</li><li><b>Índice:</b> PostgreSQL con <b>pgvector</b> (la extensión que guarda y busca vectores) y la búsqueda de texto completo de PostgreSQL. La plataforma ya opera PostgreSQL para sus registros; la ACL y los vectores pueden vivir en la misma transacción. Ver <a href="https://github.com/pgvector/pgvector" target="_blank" rel="noopener">pgvector</a> y <a href="https://www.postgresql.org/docs/current/textsearch.html" target="_blank" rel="noopener">la búsqueda de texto de PostgreSQL</a>. <b>Qdrant</b> quedó como alternativa dedicada, si el volumen o las funciones lo piden (capítulo 7).</li><li><b>Reordenador:</b> un modelo abierto que corre local (capítulo 9).</li><li><b>Generación:</b> <code>enterprise-fast</code>, por la puerta de modelos de la plataforma (capítulo 5 de <a href="https://aaramirez.github.io/plataforma-agentica-empresarial/05-puerta-a-los-modelos.html" target="_blank" rel="noopener">Plataforma agéntica empresarial</a>).</li></ul></div><figure class="fig fig-arquitectura" id="02-diagrama-4"><div class="lienzo"><svg viewBox="0 0 400 709" role="img" aria-label="La opción elegida en el ADR 0008: a la medida con piezas abiertas. Las fuentes pasan por un extractor abierto (Docling como ejemplo), una partición propia y un modelo abierto de embeddings multilingüe que corre en la infraestructura de la empresa. El texto y los vectores viven en PostgreSQL con pgvector y búsqueda de texto completo, con las ACL en la misma base. Un reordenador abierto corre local. La generación va por la puerta de modelos al alias enterprise-fast.">
+<defs><marker id="c02d4-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="14" y="19" class="t t-xs t-b t-m" style="font-size:11px;" text-anchor="start">ADR 0008: A LA MEDIDA CON PIEZAS ABIERTAS</text>
+<rect x="14" y="30" width="372" height="66" rx="8" class="caja"/>
+<text x="200" y="51.4" class="t t-b" style="font-size:14px;" text-anchor="middle">Fuentes con permisos</text>
+<text x="200" y="69.7" class="t t-s" style="font-size:12px;" text-anchor="middle">kb-manuales-*, kb-politicas-finanzas,</text>
+<text x="200" y="84.7" class="t t-s" style="font-size:12px;" text-anchor="middle">kb-arquitectura; la ACL se copia cada 15 minutos</text>
+<path d="M200 102L200 116" class="ln" style="stroke-width:1.6" marker-end="url(#c02d4-m)"/>
+<rect x="14" y="116" width="372" height="417" rx="8" class="d-casa"/>
+<text x="24" y="134" class="t t-xs t-b k-casa" style="font-size:11px;" text-anchor="start">INFRAESTRUCTURA DE LA EMPRESA</text>
+<rect x="24" y="144" width="352" height="51" rx="8" class="c-red"/>
+<text x="200" y="165.4" class="t t-b k-red" style="font-size:14px;" text-anchor="middle">Extractor</text>
+<text x="200" y="183.7" class="t t-s" style="font-size:12px;" text-anchor="middle">abierto (Docling)</text>
+<path d="M200 195L200 207" class="ln" style="stroke-width:1.6" marker-end="url(#c02d4-m)"/>
+<rect x="24" y="207" width="352" height="51" rx="8" class="c-red"/>
+<text x="200" y="228.4" class="t t-b k-red" style="font-size:14px;" text-anchor="middle">Partición</text>
+<text x="200" y="246.7" class="t t-s" style="font-size:12px;" text-anchor="middle">código propio</text>
+<path d="M200 258L200 270" class="ln" style="stroke-width:1.6" marker-end="url(#c02d4-m)"/>
+<rect x="24" y="270" width="352" height="51" rx="8" class="c-red"/>
+<text x="200" y="291.4" class="t t-b k-red" style="font-size:14px;" text-anchor="middle">Embeddings</text>
+<text x="200" y="309.7" class="t t-s" style="font-size:12px;" text-anchor="middle">modelo abierto, local</text>
+<path d="M200 321L200 333" class="ln" style="stroke-width:1.6" marker-end="url(#c02d4-m)"/>
+<rect x="24" y="333" width="352" height="51" rx="8" class="c-tra"/>
+<text x="200" y="354.4" class="t t-b k-tra" style="font-size:14px;" text-anchor="middle">PostgreSQL</text>
+<text x="200" y="372.7" class="t t-s" style="font-size:12px;" text-anchor="middle">pgvector + texto + ACL</text>
+<path d="M200 384L200 396" class="ln" style="stroke-width:1.6" marker-end="url(#c02d4-m)"/>
+<rect x="24" y="396" width="352" height="51" rx="8" class="c-red"/>
+<text x="200" y="417.4" class="t t-b k-red" style="font-size:14px;" text-anchor="middle">Reordenador</text>
+<text x="200" y="435.7" class="t t-s" style="font-size:12px;" text-anchor="middle">abierto, local</text>
+<rect x="24" y="457" width="352" height="66" rx="8" class="caja"/>
+<text x="200" y="478.4" class="t t-b" style="font-size:14px;" text-anchor="middle">Evaluación y trazas</text>
+<text x="200" y="496.7" class="t t-s" style="font-size:12px;" text-anchor="middle">conjunto dorado v1 (150 preguntas); trazas sin</text>
+<text x="200" y="511.7" class="t t-s" style="font-size:12px;" text-anchor="middle">datos de más</text>
+<path d="M200 533L200 549" class="ln ln-d" style="stroke-width:1.6" marker-end="url(#c02d4-m)"/>
+<rect x="14" y="549" width="372" height="66" rx="8" class="c-apl"/>
+<text x="200" y="570.4" class="t t-b k-apl" style="font-size:14px;" text-anchor="middle">Puerta de modelos (LiteLLM)</text>
+<text x="200" y="588.7" class="t t-s" style="font-size:12px;" text-anchor="middle">alias enterprise-fast; lo confidencial solo a modelos</text>
+<text x="200" y="603.7" class="t t-s" style="font-size:12px;" text-anchor="middle">aprobados</text>
+<path d="M200 615L200 631" class="ln" style="stroke-width:1.6" marker-end="url(#c02d4-m)"/>
+<rect x="14" y="631" width="372" height="66" rx="8" class="d-inet"/>
+<text x="200" y="652.4" class="t t-b k-inet" style="font-size:14px;" text-anchor="middle">Proveedor del modelo</text>
+<text x="200" y="670.7" class="t t-s" style="font-size:12px;" text-anchor="middle">contrato sin retención; recibe solo 5 fragmentos y la</text>
+<text x="200" y="685.7" class="t t-s" style="font-size:12px;" text-anchor="middle">pregunta</text>
+</svg></div><figcaption><b>La opción elegida: a la medida con piezas abiertas.</b> Dentro de la infraestructura de la empresa, el extractor, la partición, el modelo de embeddings, PostgreSQL con pgvector, texto y ACL, y el reordenador. A la derecha de la fila, la evaluación. Abajo, el único paso que sale de casa: la generación, por la puerta de modelos, hacia un proveedor con contrato sin retención. La línea punteada indica que a la puerta solo llegan los cinco fragmentos elegidos y la pregunta.</figcaption></figure><div class="prose"><p>Qué ganas: control sobre cada dato y cada pieza, y la posibilidad de cambiar una sin tocar las otras. Qué resta: el equipo debe poder elegir, unir, probar y operar todas. Por eso este requisito aparece en la decisión: la opción a la medida exige al menos dos personas que puedan dedicarle tiempo.</p></div><figure class="fig fig-comparacion" id="02-diagrama-1"><div class="lienzo"><svg viewBox="0 0 400 566" role="img" aria-label="Qué queda de tu lado en cada opción. Filas: extracción, partición, embeddings, almacén vectorial, conector de permisos, evaluación y operación. Columnas: servicio administrado, plataforma abierta, framework y a la medida. En el servicio administrado casi todo lo trae y lo opera el proveedor menos el conector de permisos y la evaluación; en la plataforma abierta lo configuras y lo operas; en el framework lo programas con piezas; a la medida eliges y operas cada pieza.">
+<defs><marker id="c02d1-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="14" y="19" class="t t-xs t-b t-m" style="font-size:11px;" text-anchor="start">QUÉ QUEDA DE TU LADO EN CADA OPCIÓN</text>
+<text x="59.5" y="42" class="t t-b" style="font-size:14px;" text-anchor="middle">A</text>
+<text x="59.5" y="56" class="t t-s t-m" style="font-size:11px;" text-anchor="middle">servicio</text>
+<text x="153.17" y="42" class="t t-b" style="font-size:14px;" text-anchor="middle">B</text>
+<text x="153.17" y="56" class="t t-s t-m" style="font-size:11px;" text-anchor="middle">plataforma</text>
+<text x="246.83" y="42" class="t t-b" style="font-size:14px;" text-anchor="middle">C</text>
+<text x="246.83" y="56" class="t t-s t-m" style="font-size:11px;" text-anchor="middle">framework</text>
+<text x="340.5" y="42" class="t t-b" style="font-size:14px;" text-anchor="middle">D</text>
+<text x="340.5" y="56" class="t t-s t-m" style="font-size:11px;" text-anchor="middle">a la medida</text>
+<text x="14" y="75" class="t t-b" style="font-size:12px;" text-anchor="start">Extracción</text>
+<rect x="14" y="80" width="91" height="28" rx="6" class="c-tra"/>
+<text x="59.5" y="98" class="t t-b k-tra" style="font-size:11px;" text-anchor="middle">otro</text>
+<rect x="107.67" y="80" width="91" height="28" rx="6" class="c-red"/>
+<text x="153.17" y="98" class="t t-b k-red" style="font-size:11px;" text-anchor="middle">configuras</text>
+<rect x="201.33" y="80" width="91" height="28" rx="6" class="c-red"/>
+<text x="246.83" y="98" class="t t-b k-red" style="font-size:11px;" text-anchor="middle">configuras</text>
+<rect x="295" y="80" width="91" height="28" rx="6" class="c-apl"/>
+<text x="340.5" y="98" class="t t-b k-apl" style="font-size:11px;" text-anchor="middle">programas</text>
+<text x="14" y="127" class="t t-b" style="font-size:12px;" text-anchor="start">Partición</text>
+<rect x="14" y="132" width="91" height="28" rx="6" class="c-tra"/>
+<text x="59.5" y="150" class="t t-b k-tra" style="font-size:11px;" text-anchor="middle">otro</text>
+<rect x="107.67" y="132" width="91" height="28" rx="6" class="c-red"/>
+<text x="153.17" y="150" class="t t-b k-red" style="font-size:11px;" text-anchor="middle">configuras</text>
+<rect x="201.33" y="132" width="91" height="28" rx="6" class="c-apl"/>
+<text x="246.83" y="150" class="t t-b k-apl" style="font-size:11px;" text-anchor="middle">programas</text>
+<rect x="295" y="132" width="91" height="28" rx="6" class="c-apl"/>
+<text x="340.5" y="150" class="t t-b k-apl" style="font-size:11px;" text-anchor="middle">programas</text>
+<text x="14" y="179" class="t t-b" style="font-size:12px;" text-anchor="start">Embeddings</text>
+<rect x="14" y="184" width="91" height="28" rx="6" class="c-tra"/>
+<text x="59.5" y="202" class="t t-b k-tra" style="font-size:11px;" text-anchor="middle">otro</text>
+<rect x="107.67" y="184" width="91" height="28" rx="6" class="c-red"/>
+<text x="153.17" y="202" class="t t-b k-red" style="font-size:11px;" text-anchor="middle">configuras</text>
+<rect x="201.33" y="184" width="91" height="28" rx="6" class="c-apl"/>
+<text x="246.83" y="202" class="t t-b k-apl" style="font-size:11px;" text-anchor="middle">programas</text>
+<rect x="295" y="184" width="91" height="28" rx="6" class="c-apl"/>
+<text x="340.5" y="202" class="t t-b k-apl" style="font-size:11px;" text-anchor="middle">programas</text>
+<text x="14" y="231" class="t t-b" style="font-size:12px;" text-anchor="start">Almacén vectorial</text>
+<rect x="14" y="236" width="91" height="28" rx="6" class="c-tra"/>
+<text x="59.5" y="254" class="t t-b k-tra" style="font-size:11px;" text-anchor="middle">otro</text>
+<rect x="107.67" y="236" width="91" height="28" rx="6" class="c-red"/>
+<text x="153.17" y="254" class="t t-b k-red" style="font-size:11px;" text-anchor="middle">configuras</text>
+<rect x="201.33" y="236" width="91" height="28" rx="6" class="c-apl"/>
+<text x="246.83" y="254" class="t t-b k-apl" style="font-size:11px;" text-anchor="middle">programas</text>
+<rect x="295" y="236" width="91" height="28" rx="6" class="c-apl"/>
+<text x="340.5" y="254" class="t t-b k-apl" style="font-size:11px;" text-anchor="middle">programas</text>
+<text x="14" y="283" class="t t-b" style="font-size:12px;" text-anchor="start">Conector de permisos</text>
+<rect x="14" y="288" width="91" height="28" rx="6" class="c-apl"/>
+<text x="59.5" y="306" class="t t-b k-apl" style="font-size:11px;" text-anchor="middle">programas</text>
+<rect x="107.67" y="288" width="91" height="28" rx="6" class="c-apl"/>
+<text x="153.17" y="306" class="t t-b k-apl" style="font-size:11px;" text-anchor="middle">programas</text>
+<rect x="201.33" y="288" width="91" height="28" rx="6" class="c-apl"/>
+<text x="246.83" y="306" class="t t-b k-apl" style="font-size:11px;" text-anchor="middle">programas</text>
+<rect x="295" y="288" width="91" height="28" rx="6" class="c-apl"/>
+<text x="340.5" y="306" class="t t-b k-apl" style="font-size:11px;" text-anchor="middle">programas</text>
+<text x="14" y="335" class="t t-b" style="font-size:12px;" text-anchor="start">Evaluación</text>
+<rect x="14" y="340" width="91" height="28" rx="6" class="c-apl"/>
+<text x="59.5" y="358" class="t t-b k-apl" style="font-size:11px;" text-anchor="middle">programas</text>
+<rect x="107.67" y="340" width="91" height="28" rx="6" class="c-apl"/>
+<text x="153.17" y="358" class="t t-b k-apl" style="font-size:11px;" text-anchor="middle">programas</text>
+<rect x="201.33" y="340" width="91" height="28" rx="6" class="c-apl"/>
+<text x="246.83" y="358" class="t t-b k-apl" style="font-size:11px;" text-anchor="middle">programas</text>
+<rect x="295" y="340" width="91" height="28" rx="6" class="c-apl"/>
+<text x="340.5" y="358" class="t t-b k-apl" style="font-size:11px;" text-anchor="middle">programas</text>
+<text x="14" y="387" class="t t-b" style="font-size:12px;" text-anchor="start">Operación</text>
+<rect x="14" y="392" width="91" height="28" rx="6" class="c-tra"/>
+<text x="59.5" y="410" class="t t-b k-tra" style="font-size:11px;" text-anchor="middle">otro</text>
+<rect x="107.67" y="392" width="91" height="28" rx="6" class="c-red"/>
+<text x="153.17" y="410" class="t t-b k-red" style="font-size:11px;" text-anchor="middle">configuras</text>
+<rect x="201.33" y="392" width="91" height="28" rx="6" class="c-red"/>
+<text x="246.83" y="410" class="t t-b k-red" style="font-size:11px;" text-anchor="middle">configuras</text>
+<rect x="295" y="392" width="91" height="28" rx="6" class="c-apl"/>
+<text x="340.5" y="410" class="t t-b k-apl" style="font-size:11px;" text-anchor="middle">programas</text>
+<text x="14" y="442.2" class="t t-s t-m" style="font-size:12px;" text-anchor="start">otro: lo pone y lo opera el proveedor. configuras: viene</text>
+<text x="14" y="458.2" class="t t-s t-m" style="font-size:12px;" text-anchor="start">hecho y tú lo ajustas y lo operas. programas: lo</text>
+<text x="14" y="474.2" class="t t-s t-m" style="font-size:12px;" text-anchor="start">escribes tú.</text>
+<text x="14" y="496.2" class="t t-s t-m" style="font-size:12px;" text-anchor="start">Tu lado es más grande hacia la derecha: más control</text>
+<text x="14" y="512.2" class="t t-s t-m" style="font-size:12px;" text-anchor="start">sobre cada dato, más trabajo.</text>
+<text x="14" y="534.2" class="t t-s t-m" style="font-size:12px;" text-anchor="start">Los permisos y la evaluación son tuyos en las cuatro:</text>
+<text x="14" y="550.2" class="t t-s t-m" style="font-size:12px;" text-anchor="start">ninguna opción los trae resueltos.</text>
+</svg></div><figcaption><b>Qué queda de tu lado en cada opción.</b> Siete filas (extracción, partición, embeddings, almacén vectorial, conector de permisos, evaluación y operación) y las cuatro opciones en columnas. «Lo trae otro»: lo pone y lo opera el proveedor; «lo configuras»: viene hecho y tú lo ajustas y lo operas; «lo programas»: lo escribes tú. El lado tuyo crece hacia la opción a la medida, y los permisos y la evaluación son tuyos en las cuatro.</figcaption></figure></section>
+<section><h2>Dónde viven los datos en cada opción: residencia, retención del proveedor y quién puede leerlos</h2><div class="prose"><p>Todo RAG hace copias del texto: el documento original, el fragmento en el índice, el vector, la consulta, la respuesta, los registros. Cada opción reparte esas copias de otra manera. La figura muestra, para el texto de un documento confidencial, <b>en qué lugar ocurre cada paso</b>.</p></div><figure class="fig fig-comparacion" id="02-diagrama-5"><div class="lienzo"><svg viewBox="0 0 400 566" role="img" aria-label="Dónde viven los datos en cada opción. Siete pasos en filas: extracción, partición, embeddings, almacén, reordenador, generación y registros. Columnas: servicio administrado, plataforma abierta, framework y a la medida. Cada celda dice si el texto está en casa, en la nube de la empresa (en su cuenta) o en un proveedor. En el servicio administrado casi todo está en la nube; en las otras tres opciones los datos están en la empresa y solo el embedding por API y la generación pueden salir, y la generación sale siempre por la puerta de modelos.">
+<defs><marker id="c02d5-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="14" y="19" class="t t-xs t-b t-m" style="font-size:11px;" text-anchor="start">DÓNDE VIVE EL TEXTO EN CADA OPCIÓN</text>
+<text x="59.5" y="42" class="t t-b" style="font-size:14px;" text-anchor="middle">A</text>
+<text x="59.5" y="56" class="t t-s t-m" style="font-size:11px;" text-anchor="middle">servicio</text>
+<text x="153.17" y="42" class="t t-b" style="font-size:14px;" text-anchor="middle">B</text>
+<text x="153.17" y="56" class="t t-s t-m" style="font-size:11px;" text-anchor="middle">plataforma</text>
+<text x="246.83" y="42" class="t t-b" style="font-size:14px;" text-anchor="middle">C</text>
+<text x="246.83" y="56" class="t t-s t-m" style="font-size:11px;" text-anchor="middle">framework</text>
+<text x="340.5" y="42" class="t t-b" style="font-size:14px;" text-anchor="middle">D</text>
+<text x="340.5" y="56" class="t t-s t-m" style="font-size:11px;" text-anchor="middle">a la medida</text>
+<text x="14" y="75" class="t t-b" style="font-size:12px;" text-anchor="start">Extracción</text>
+<rect x="14" y="80" width="91" height="28" rx="6" class="d-oper"/>
+<text x="59.5" y="98" class="t t-b k-oper" style="font-size:11px;" text-anchor="middle">tu nube</text>
+<rect x="107.67" y="80" width="91" height="28" rx="6" class="d-casa"/>
+<text x="153.17" y="98" class="t t-b k-casa" style="font-size:11px;" text-anchor="middle">en casa</text>
+<rect x="201.33" y="80" width="91" height="28" rx="6" class="d-casa"/>
+<text x="246.83" y="98" class="t t-b k-casa" style="font-size:11px;" text-anchor="middle">en casa</text>
+<rect x="295" y="80" width="91" height="28" rx="6" class="d-casa"/>
+<text x="340.5" y="98" class="t t-b k-casa" style="font-size:11px;" text-anchor="middle">en casa</text>
+<text x="14" y="127" class="t t-b" style="font-size:12px;" text-anchor="start">Partición</text>
+<rect x="14" y="132" width="91" height="28" rx="6" class="d-oper"/>
+<text x="59.5" y="150" class="t t-b k-oper" style="font-size:11px;" text-anchor="middle">tu nube</text>
+<rect x="107.67" y="132" width="91" height="28" rx="6" class="d-casa"/>
+<text x="153.17" y="150" class="t t-b k-casa" style="font-size:11px;" text-anchor="middle">en casa</text>
+<rect x="201.33" y="132" width="91" height="28" rx="6" class="d-casa"/>
+<text x="246.83" y="150" class="t t-b k-casa" style="font-size:11px;" text-anchor="middle">en casa</text>
+<rect x="295" y="132" width="91" height="28" rx="6" class="d-casa"/>
+<text x="340.5" y="150" class="t t-b k-casa" style="font-size:11px;" text-anchor="middle">en casa</text>
+<text x="14" y="179" class="t t-b" style="font-size:12px;" text-anchor="start">Embeddings</text>
+<rect x="14" y="184" width="91" height="28" rx="6" class="d-inet"/>
+<text x="59.5" y="202" class="t t-b k-inet" style="font-size:11px;" text-anchor="middle">proveedor</text>
+<rect x="107.67" y="184" width="91" height="28" rx="6" class="d-casa"/>
+<text x="153.17" y="202" class="t t-b k-casa" style="font-size:11px;" text-anchor="middle">en casa</text>
+<rect x="201.33" y="184" width="91" height="28" rx="6" class="d-casa"/>
+<text x="246.83" y="202" class="t t-b k-casa" style="font-size:11px;" text-anchor="middle">en casa</text>
+<rect x="295" y="184" width="91" height="28" rx="6" class="d-casa"/>
+<text x="340.5" y="202" class="t t-b k-casa" style="font-size:11px;" text-anchor="middle">en casa</text>
+<text x="14" y="231" class="t t-b" style="font-size:12px;" text-anchor="start">Almacén</text>
+<rect x="14" y="236" width="91" height="28" rx="6" class="d-oper"/>
+<text x="59.5" y="254" class="t t-b k-oper" style="font-size:11px;" text-anchor="middle">tu nube</text>
+<rect x="107.67" y="236" width="91" height="28" rx="6" class="d-casa"/>
+<text x="153.17" y="254" class="t t-b k-casa" style="font-size:11px;" text-anchor="middle">en casa</text>
+<rect x="201.33" y="236" width="91" height="28" rx="6" class="d-casa"/>
+<text x="246.83" y="254" class="t t-b k-casa" style="font-size:11px;" text-anchor="middle">en casa</text>
+<rect x="295" y="236" width="91" height="28" rx="6" class="d-casa"/>
+<text x="340.5" y="254" class="t t-b k-casa" style="font-size:11px;" text-anchor="middle">en casa</text>
+<text x="14" y="283" class="t t-b" style="font-size:12px;" text-anchor="start">Reordenador</text>
+<rect x="14" y="288" width="91" height="28" rx="6" class="d-inet"/>
+<text x="59.5" y="306" class="t t-b k-inet" style="font-size:11px;" text-anchor="middle">proveedor</text>
+<rect x="107.67" y="288" width="91" height="28" rx="6" class="d-casa"/>
+<text x="153.17" y="306" class="t t-b k-casa" style="font-size:11px;" text-anchor="middle">en casa</text>
+<rect x="201.33" y="288" width="91" height="28" rx="6" class="d-casa"/>
+<text x="246.83" y="306" class="t t-b k-casa" style="font-size:11px;" text-anchor="middle">en casa</text>
+<rect x="295" y="288" width="91" height="28" rx="6" class="d-casa"/>
+<text x="340.5" y="306" class="t t-b k-casa" style="font-size:11px;" text-anchor="middle">en casa</text>
+<text x="14" y="335" class="t t-b" style="font-size:12px;" text-anchor="start">Generación</text>
+<rect x="14" y="340" width="91" height="28" rx="6" class="d-inet"/>
+<text x="59.5" y="358" class="t t-b k-inet" style="font-size:11px;" text-anchor="middle">proveedor</text>
+<rect x="107.67" y="340" width="91" height="28" rx="6" class="d-inet"/>
+<text x="153.17" y="358" class="t t-b k-inet" style="font-size:11px;" text-anchor="middle">proveedor</text>
+<rect x="201.33" y="340" width="91" height="28" rx="6" class="d-inet"/>
+<text x="246.83" y="358" class="t t-b k-inet" style="font-size:11px;" text-anchor="middle">proveedor</text>
+<rect x="295" y="340" width="91" height="28" rx="6" class="d-inet"/>
+<text x="340.5" y="358" class="t t-b k-inet" style="font-size:11px;" text-anchor="middle">proveedor</text>
+<text x="14" y="387" class="t t-b" style="font-size:12px;" text-anchor="start">Registros</text>
+<rect x="14" y="392" width="91" height="28" rx="6" class="d-oper"/>
+<text x="59.5" y="410" class="t t-b k-oper" style="font-size:11px;" text-anchor="middle">tu nube</text>
+<rect x="107.67" y="392" width="91" height="28" rx="6" class="d-casa"/>
+<text x="153.17" y="410" class="t t-b k-casa" style="font-size:11px;" text-anchor="middle">en casa</text>
+<rect x="201.33" y="392" width="91" height="28" rx="6" class="d-casa"/>
+<text x="246.83" y="410" class="t t-b k-casa" style="font-size:11px;" text-anchor="middle">en casa</text>
+<rect x="295" y="392" width="91" height="28" rx="6" class="d-casa"/>
+<text x="340.5" y="410" class="t t-b k-casa" style="font-size:11px;" text-anchor="middle">en casa</text>
+<text x="14" y="442.2" class="t t-s t-m" style="font-size:12px;" text-anchor="start">tu nube: una nube de la empresa, en su cuenta. Valores</text>
+<text x="14" y="458.2" class="t t-s t-m" style="font-size:12px;" text-anchor="start">de ejemplo con la configuración típica de cada categoría</text>
+<text x="14" y="474.2" class="t t-s t-m" style="font-size:12px;" text-anchor="start">y modelos propios donde se puede.</text>
+<text x="14" y="496.2" class="t t-s t-m" style="font-size:12px;" text-anchor="start">Con embeddings y reordenador por API, esas filas pasan a</text>
+<text x="14" y="512.2" class="t t-s t-m" style="font-size:12px;" text-anchor="start">«proveedor» en B, C y D.</text>
+<text x="14" y="534.2" class="t t-s t-m" style="font-size:12px;" text-anchor="start">La generación siempre es un proveedor aprobado: por eso</text>
+<text x="14" y="550.2" class="t t-s t-m" style="font-size:12px;" text-anchor="start">va por la puerta y con contrato sin retención.</text>
+</svg></div><figcaption><b>Dónde vive el texto en cada opción.</b> Siete pasos en filas (extracción, partición, embeddings, almacén, reordenador, generación, registros) y las cuatro opciones en columnas. Cada color es un lugar: en casa, en una nube de la empresa (en su cuenta) o en un proveedor. La generación es la única fila igual en las cuatro, porque el modelo siempre es de un proveedor aprobado. Con embeddings y reordenador por API, esas dos filas pasan a «proveedor» en las opciones B, C y D.</figcaption></figure><div class="prose"><p>Para cada paso que sale de tu infraestructura hay cuatro preguntas, y las respuestas están en el contrato y la documentación del proveedor, no en este curso:</p><ol class="steps"><li><span><b>Residencia:</b> ¿en qué región se procesa y se guarda? ¿se puede fijar? Una región de la nube no es lo mismo que «dentro del país».</span></li><li><span><b>Retención:</b> ¿qué conserva el proveedor (la consulta, la respuesta, los registros) y por cuánto tiempo? ¿se puede pedir cero?</span></li><li><span><b>Lectura:</b> ¿quién del proveedor puede leerlo y en qué condiciones (soporte, revisión de abuso)?</span></li><li><span><b>Uso:</b> ¿se usa para entrenar o mejorar modelos? ¿bajo qué condiciones por defecto?</span></li></ol><p>Para dar un ejemplo de dónde mirar: la documentación de Bedrock tiene una sección de <a href="https://docs.aws.amazon.com/bedrock/latest/userguide/data-protection.html" target="_blank" rel="noopener">protección de datos</a>; la de los otros servicios, la suya. Si la respuesta a una de las cuatro no está escrita, no se asume.</p></div><div class="lab" id="02-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Mapa de datos: elige una opción y mira por dónde pasa el texto de un documento confidencial y quién lo puede ver</h3></div><p class="hint">Elige la opción D y el documento confidencial <code>POL-FIN-013</code>: solo la generación sale de casa. Cambia a la A y mira qué pasos salen. Vuelve a D y desmarca «modelos propios»: ¿qué pasos pasan a un proveedor y qué requisito se rompe? Después elige el documento con los datos de Fabián Lugo y desmarca la puerta de modelos: ¿qué cambia en el mensaje?</p><style>
+[id="02-lab-1"] .rg02l1-svg{width:100%;max-width:440px;display:block;margin:0 auto}
+[id="02-lab-1"] .rg02l1-svg text{font-family:var(--f-display);fill:var(--ink);font-size:12px}
+[id="02-lab-1"] .rg02l1-svg .n{font-weight:700;font-size:12.5px}
+[id="02-lab-1"] .rg02l1-svg .m{fill:var(--muted);font-size:10.5px}
+[id="02-lab-1"] .rg02l1-svg rect.c{fill:var(--card);stroke:var(--line);stroke-width:1.2}
+[id="02-lab-1"] .rg02l1-svg .l0 rect.k{fill:var(--good-soft);stroke:var(--good)}
+[id="02-lab-1"] .rg02l1-svg .l1 rect.k{fill:var(--accent-soft);stroke:var(--accent)}
+[id="02-lab-1"] .rg02l1-svg .l2 rect.k{fill:var(--warm-soft);stroke:var(--warm)}
+[id="02-lab-1"] .rg02l1-svg rect.k{stroke-width:1.6}
+[id="02-lab-1"] .rg02l1-svg .vi rect.c{stroke:var(--warm);stroke-width:2.4}
+[id="02-lab-1"] .rg02l1-svg path{stroke:var(--muted);stroke-width:1.4;fill:none}
+[id="02-lab-1"] .rg02l1-chk{display:flex;gap:8px;align-items:center;font:500 .88rem var(--f-display)}
+</style>
+<div class="opciones">
+  <label>Opción
+    <select id="rg02l1-op"><option value="A">A  Servicio administrado</option><option value="B">B  Plataforma abierta</option><option value="C">C  Framework</option><option value="D" selected>D  A la medida</option></select></label>
+  <label>Documento que viaja
+    <select id="rg02l1-doc"><option value="c">POL-FIN-013 (confidencial, solo finanzas)</option><option value="i">MAN-AT-021 (interno)</option><option value="p">MAN-AT-087 (interno, con datos de Fabián Lugo)</option></select></label>
+</div>
+<label class="rg02l1-chk"><input type="checkbox" id="rg02l1-mod" checked> Embeddings y reordenador con modelos propios, en casa</label>
+<label class="rg02l1-chk"><input type="checkbox" id="rg02l1-pue" checked> La generación pasa por la puerta de modelos</label>
+<svg class="rg02l1-svg" id="rg02l1-fig" role="img" aria-label="Los ocho pasos por donde pasa el texto del documento elegido y dónde ocurre cada uno: en casa, en una nube de la empresa o en un proveedor"></svg>
+<div class="readout texto" id="rg02l1-out" aria-live="polite"></div>
+<p class="hint">Ilustrativo: la ubicación de cada paso es la de la configuración típica de cada categoría; en un producto real se comprueba en su documentación y en el contrato.</p></div><div class="prose"><p>Hay un dato que este capítulo deja fijado para el resto del curso: <b>la clasificación decide qué se puede enviar a dónde</b>. Lo <code>restringido</code> no entra al índice. Lo <code>confidencial</code> solo viaja a los modelos aprobados por la puerta, con contrato sin retención. Lo <code>interno</code> puede ir al proveedor aprobado. La política de clasificación de la empresa es de <a href="https://aaramirez.github.io/plataforma-agentica-empresarial/17-seguridad.html" target="_blank" rel="noopener">Plataforma agéntica empresarial</a>, y los principios generales de privacidad, de <a href="https://aaramirez.github.io/proteccion-de-datos/13-anonimizar-de-verdad.html" target="_blank" rel="noopener">Protección de datos</a>.</p></div></section>
+<section><h2>Modelos propios o por API: embeddings, reordenadores y generación sin que el texto salga de casa</h2><div class="prose"><p>Un RAG usa tres tipos de modelos, y cada uno se puede correr en casa o llamar por API (un servicio externo):</p><div class="tbl"><table><thead><tr><th>Modelo</th><th>Qué recibe</th><th>En casa</th><th>Por API</th></tr></thead><tbody><tr><td><b>Embeddings</b></td><td>cada fragmento (al indexar) y cada pregunta</td><td>modelo abierto multilingüe; la indexación toca <b>todo</b> el texto</td><td>todo el texto de la base viaja al proveedor, y otra vez cuando se reindexa</td></tr><tr><td><b>Reordenador</b></td><td>la pregunta y 50 candidatos, en cada consulta</td><td>modelo abierto local; añade latencia</td><td>los fragmentos candidatos viajan al proveedor en cada pregunta</td></tr><tr><td><b>Generación</b></td><td>la pregunta y 5 fragmentos</td><td>pocas veces (exige una GPU, <i>graphics processing unit</i>, y operación)</td><td>por la puerta de modelos, con contrato sin retención</td></tr></tbody></table></div><p>Es una buena idea darse cuenta de qué ve cada uno. El modelo de embeddings ve <b>todo</b> el texto de la base, no solo lo que se pregunta; por eso, para lo confidencial, la decisión se toma una vez y con cuidado. El reordenador ve los candidatos de cada pregunta. El modelo de generación ve cinco fragmentos por consulta: es lo que menos texto toca, pero también lo que más cerca está de la respuesta que lee una persona.</p><p>La regla del <b>ADR</b> (<i>architecture decision record</i>, registro de decisión de arquitectura; el de este capítulo está más abajo): <b>embeddings y reordenador en casa; la generación, por la puerta</b>. Los embeddings propios cuestan infraestructura (una máquina que los calcule al indexar y a cada consulta) pero no cuestan por token; y <b>no sacan texto de casa</b>. En el capítulo 6 se comparan tres candidatos anónimos con la partición del capítulo 5: uno abierto y multilingüe, uno por API y uno entrenado solo en inglés; la diferencia entre el abierto y el de la API, de 2 puntos de exhaustividad sobre 100 preguntas, es menor que el ruido de la medición. Los costos y los tamaños de los modelos abiertos y cerrados se comparan en <a href="https://aaramirez.github.io/modelos-de-ia/10-abiertos-cerrados-y-costo.html" target="_blank" rel="noopener">Modelos de IA</a>.</p></div></section>
+<section><h2>La matriz de decisión y los requisitos que se filtran antes de puntuar</h2><div class="prose"><p>Una matriz de decisión con pesos engaña si se usa primero: una opción que viola un requisito de seguridad puede ganar por sumar puntos en velocidad y costo. Por eso se hace en dos pasos:</p><ol class="steps"><li><span><b>Se filtra</b> con los requisitos <b>excluyentes</b>: los que no se negocian. Una opción que no los cumple se descarta, sin importar sus puntos. Una que los cumple «con condiciones» queda, y las condiciones se anotan.</span></li><li><span><b>Se puntúa</b> entre las que quedan, con pesos explícitos.</span></li></ol><p>Los excluyentes que fijó Irene Castaño el 12 de marzo:</p><ul><li>Lo <code>restringido</code> no entra al índice.</li><li>Lo <code>confidencial</code> solo viaja a los modelos aprobados por la puerta, con contrato sin retención.</li><li>Permisos por documento, sincronizados cada 15 minutos.</li><li>Borrado verificable en todas las copias en 30 días o menos.</li></ul><p>Y uno que no es de seguridad, pero que también excluye: <b>el equipo disponible</b>. La plataforma tiene dos personas con tiempo para esto, no cinco. Los pesos del equipo para puntuar son: control de los datos y los permisos 30; velocidad de arranque 15; esfuerzo de operación (más puntos, menos esfuerzo) 20; poder ajustar la recuperación 20; costo con 52.000 fragmentos 15.</p></div><figure class="fig fig-flujo" id="02-diagrama-6"><div class="lienzo"><svg viewBox="0 0 400 466" role="img" aria-label="La matriz de decisión en dos pasos. Primero se filtran las opciones con los requisitos excluyentes: lo restringido no entra, lo confidencial solo a modelos aprobados, permisos por documento cada 15 minutos y borrado verificable en 30 días. Después, entre las que quedan, se puntúa con pesos: control, arranque, operación, ajuste de la recuperación y costo. En el ejemplo quedan las cuatro, algunas con condiciones, y gana la opción a la medida con 76 puntos.">
+<defs><marker id="c02d6-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="14" y="19" class="t t-xs t-b t-m" style="font-size:11px;" text-anchor="start">PRIMERO SE FILTRA, DESPUÉS SE PUNTÚA</text>
+<rect x="14" y="30" width="372" height="66" rx="8" class="c-fis"/>
+<text x="200" y="51.4" class="t t-b k-fis" style="font-size:14px;" text-anchor="middle">4 opciones</text>
+<text x="200" y="69.7" class="t t-s" style="font-size:12px;" text-anchor="middle">A administrado · B plataforma</text>
+<text x="200" y="84.7" class="t t-s" style="font-size:12px;" text-anchor="middle">C framework · D a la medida</text>
+<path d="M200 96L200 110" class="ln" style="stroke-width:1.6" marker-end="url(#c02d6-m)"/>
+<rect x="14" y="110" width="372" height="111" rx="8" class="c-tra" style="fill:var(--warm-soft);stroke:var(--warm)"/>
+<text x="200" y="131.4" class="t t-b k-tra" style="font-size:14px;" text-anchor="middle">Filtro: excluyentes</text>
+<text x="200" y="149.7" class="t t-s" style="font-size:12px;" text-anchor="middle">restringido no entra</text>
+<text x="200" y="164.7" class="t t-s" style="font-size:12px;" text-anchor="middle">confidencial a modelos aprobados</text>
+<text x="200" y="179.7" class="t t-s" style="font-size:12px;" text-anchor="middle">permisos por documento</text>
+<text x="200" y="194.7" class="t t-s" style="font-size:12px;" text-anchor="middle">borrado verificable en 30 días</text>
+<text x="200" y="209.7" class="t t-s" style="font-size:12px;" text-anchor="middle">equipo disponible</text>
+<path d="M200 221L200 235" class="ln" style="stroke-width:1.6" marker-end="url(#c02d6-m)"/>
+<rect x="14" y="235" width="372" height="81" rx="8" class="c-red"/>
+<text x="200" y="256.4" class="t t-b k-red" style="font-size:14px;" text-anchor="middle">Puntaje con pesos</text>
+<text x="200" y="274.7" class="t t-s" style="font-size:12px;" text-anchor="middle">control 30 · arranque 15</text>
+<text x="200" y="289.7" class="t t-s" style="font-size:12px;" text-anchor="middle">operación 20 · ajuste 20</text>
+<text x="200" y="304.7" class="t t-s" style="font-size:12px;" text-anchor="middle">costo 15</text>
+<path d="M200 316L200 330" class="ln" style="stroke-width:1.6" marker-end="url(#c02d6-m)"/>
+<rect x="14" y="330" width="372" height="66" rx="8" class="caja"/>
+<text x="200" y="351.4" class="t t-b" style="font-size:14px;" text-anchor="middle">Resultado del ejemplo</text>
+<text x="200" y="369.7" class="t t-s" style="font-size:12px;" text-anchor="middle">D 76 · C 73 · B 72 · A 70: la diferencia de puntos es</text>
+<text x="200" y="384.7" class="t t-s" style="font-size:12px;" text-anchor="middle">chica; decide el filtro y las condiciones</text>
+<rect x="14" y="408" width="372" height="46" rx="8" class="caja" style="fill:var(--warm-soft);stroke:var(--warm)"/>
+<text x="200" y="427.7" class="t t-s" style="font-size:12px;" text-anchor="middle">Un requisito excluyente no se compensa con puntos:</text>
+<text x="200" y="442.7" class="t t-s" style="font-size:12px;" text-anchor="middle">una opción que no lo cumple se descarta.</text>
+</svg></div><figcaption><b>La matriz en dos pasos.</b> Cuatro opciones entran a un filtro con los excluyentes (restringido, confidencial a modelos aprobados, permisos por documento, borrado verificable y equipo disponible). Las que quedan se puntúan con pesos: control 30, arranque 15, operación 20, ajuste 20, costo 15. En el ejemplo gana la opción D con 76, la C con 73, la B con 72 y la A con 70.</figcaption></figure><div class="lab" id="02-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Elige la opción: marca tus requisitos (residencia de datos, permisos por documento, equipo disponible, volumen) y mira qué opciones quedan</h3></div><p class="hint">Parte con los requisitos de Irene y un equipo de «2 o más»: quedan las cuatro, con distintas condiciones. Cambia dónde puede vivir el texto a «solo en infraestructura propia»: ¿cuál cae? Baja el equipo a «1 persona»: ¿cuál cae ahora? ¿Qué pasa con el puntaje de las que quedan, y qué te dice que sea tan parecido entre ellas? El deslizador de fragmentos solo cambia la memoria que ocupan los vectores en la lectura (1.024 dimensiones en float32); no cambia qué opciones quedan ni su puntaje, porque el volumen entra a la matriz solo a través del criterio de costo, que el laboratorio no recalcula.</p><style>
+[id="02-lab-2"] .rg02l2-svg{width:100%;max-width:440px;display:block;margin:0 auto}
+[id="02-lab-2"] .rg02l2-svg text{font-family:var(--f-display);fill:var(--ink);font-size:12px}
+[id="02-lab-2"] .rg02l2-svg .n{font-size:13px;font-weight:700}
+[id="02-lab-2"] .rg02l2-svg .m{fill:var(--muted);font-size:11px}
+[id="02-lab-2"] .rg02l2-svg rect.c{fill:var(--card);stroke:var(--line);stroke-width:1.4}
+[id="02-lab-2"] .rg02l2-svg .ok rect.c{fill:var(--good-soft);stroke:var(--good);stroke-width:2}
+[id="02-lab-2"] .rg02l2-svg .co rect.c{fill:var(--accent-soft);stroke:var(--accent);stroke-width:2}
+[id="02-lab-2"] .rg02l2-svg .de rect.c{fill:var(--warm-soft);stroke:var(--warm);stroke-dasharray:5 4}
+[id="02-lab-2"] .rg02l2-svg .de text{fill:var(--muted)}
+[id="02-lab-2"] .rg02l2-svg rect.b{fill:var(--accent)}
+[id="02-lab-2"] .rg02l2-svg rect.bf{fill:var(--grid)}
+[id="02-lab-2"] .rg02l2-chk{display:flex;gap:8px;align-items:center;font:500 .88rem var(--f-display)}
+</style>
+<div class="opciones">
+  <label>Dónde puede vivir el texto
+    <select id="rg02l2-res"><option value="sin restriccion">Sin restricción</option><option value="region" selected>En una nube, en la región de la empresa</option><option value="propia">Solo en infraestructura propia</option></select></label>
+  <label>Ingenieros que pueden operarlo
+    <select id="rg02l2-per"><option value="0">Nadie dedicado</option><option value="1">1 persona</option><option value="2" selected>2 o más</option></select></label>
+</div>
+<label class="rg02l2-chk"><input type="checkbox" id="rg02l2-pue" checked> Lo confidencial solo viaja a modelos aprobados por nuestra puerta (contrato sin retención)</label>
+<label class="rg02l2-chk"><input type="checkbox" id="rg02l2-prm" checked> Permisos por documento, sincronizados cada 15 minutos</label>
+<label class="rg02l2-chk"><input type="checkbox" id="rg02l2-bor" checked> Borrado verificable en todas las copias en 30 días o menos</label>
+<div class="ctls">
+  <label class="ctl">Fragmentos en el índice <output id="rg02l2-vo">52.000</output><input type="range" id="rg02l2-v" min="0" max="5" step="1" value="1" aria-label="Cantidad de fragmentos"></label>
+</div>
+<svg class="rg02l2-svg" id="rg02l2-fig" role="img" aria-label="Las cuatro opciones con su estado (queda, queda con condiciones o descartada) y su puntaje ponderado"></svg>
+<div class="readout texto" id="rg02l2-out" aria-live="polite"></div>
+<p class="hint">El deslizador solo cambia la memoria de los vectores que muestra la lectura: no cambia qué opciones quedan ni su puntaje. Ilustrativo: las celdas son valores de ejemplo para cada categoría, no de un producto; antes de decidir se comprueba cada celda en la documentación del candidato. Las ponderaciones son las del equipo de la plataforma.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Una matriz de decisión que filtra antes de puntuar</h3></div><p>Vas a correr el mismo cálculo del laboratorio en un script de Python que no necesita instalar nada (solo la biblioteca estándar). Los valores de cada celda son del equipo de la plataforma sobre la <b>categoría</b>, no sobre un producto: cada celda se comprueba contra la documentación del candidato. Guarda esto como <code>elegir.py</code>:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">"""Matriz de decision: primero se filtran los requisitos excluyentes, despues se puntua (datos sinteticos)."""</span>
+<span class="ln"></span>
+<span class="ln"># Que tan bien cumple cada opcion un requisito: 2 = cumple, 1 = con condiciones, 0 = no cumple.</span>
+<span class="ln">OPCIONES = {</span>
+<span class="ln">    "A servicio administrado": {</span>
+<span class="ln">        "residencia": {"sin restriccion": 2, "region": 1, "propia": 0},</span>
+<span class="ln">        "puerta": 1,      # usa modelos de su catalogo; la puerta de la empresa no los intermedia</span>
+<span class="ln">        "permisos": 1,    # hay filtros por metadatos, pero el conector de ACL lo escribes tu</span>
+<span class="ln">        "borrado": 1,     # depende de que copias guarda el servicio fuera de tu cuenta</span>
+<span class="ln">        "personas_min": 0,</span>
+<span class="ln">        "puntos": {"control": 3, "arranque": 5, "operacion": 5, "ajuste": 2, "costo": 3},</span>
+<span class="ln">    },</span>
+<span class="ln">    "B plataforma abierta": {</span>
+<span class="ln">        "residencia": {"sin restriccion": 2, "region": 2, "propia": 2},</span>
+<span class="ln">        "puerta": 2, "permisos": 1, "borrado": 2,</span>
+<span class="ln">        "personas_min": 1,</span>
+<span class="ln">        "puntos": {"control": 4, "arranque": 4, "operacion": 3, "ajuste": 3, "costo": 4},</span>
+<span class="ln">    },</span>
+<span class="ln">    "C framework": {</span>
+<span class="ln">        "residencia": {"sin restriccion": 2, "region": 2, "propia": 2},</span>
+<span class="ln">        "puerta": 2, "permisos": 1, "borrado": 2,</span>
+<span class="ln">        "personas_min": 1,</span>
+<span class="ln">        "puntos": {"control": 4, "arranque": 3, "operacion": 3, "ajuste": 4, "costo": 4},</span>
+<span class="ln">    },</span>
+<span class="ln">    "D a la medida": {</span>
+<span class="ln">        "residencia": {"sin restriccion": 2, "region": 2, "propia": 2},</span>
+<span class="ln">        "puerta": 2, "permisos": 2, "borrado": 2,   # la ACL y los vectores viven en la misma base</span>
+<span class="ln">        "personas_min": 2,</span>
+<span class="ln">        "puntos": {"control": 5, "arranque": 2, "operacion": 2, "ajuste": 5, "costo": 4},</span>
+<span class="ln">    },</span>
+<span class="ln">}</span>
+<span class="ln">PESOS = {"control": 30, "arranque": 15, "operacion": 20, "ajuste": 20, "costo": 15}  # suman 100</span>
+<span class="ln"></span>
+<span class="ln"># ---- Cambia estos valores para probar otros escenarios ----</span>
+<span class="ln">RESIDENCIA = "region"        # "sin restriccion", "region" o "propia"</span>
+<span class="ln">EXIGE_PUERTA = True          # lo confidencial solo viaja a modelos aprobados por la puerta</span>
+<span class="ln">EXIGE_PERMISOS = True        # permisos por documento, sincronizados cada 15 minutos</span>
+<span class="ln">EXIGE_BORRADO = True         # borrado verificable en todas las copias</span>
+<span class="ln">PERSONAS = 2                 # ingenieros que pueden dedicarse a operarlo</span>
+<span class="ln"># ------------------------------------------------------------</span>
+<span class="ln"></span>
+<span class="ln">resultados = []</span>
+<span class="ln">for nombre, o in OPCIONES.items():</span>
+<span class="ln">    niveles = [o["residencia"][RESIDENCIA]]</span>
+<span class="ln">    if EXIGE_PUERTA:</span>
+<span class="ln">        niveles.append(o["puerta"])</span>
+<span class="ln">    if EXIGE_PERMISOS:</span>
+<span class="ln">        niveles.append(o["permisos"])</span>
+<span class="ln">    if EXIGE_BORRADO:</span>
+<span class="ln">        niveles.append(o["borrado"])</span>
+<span class="ln">    if PERSONAS &lt; o["personas_min"]:</span>
+<span class="ln">        niveles.append(0)</span>
+<span class="ln">    estado = "DESCARTADA" if min(niveles) == 0 else ("queda, con condiciones" if min(niveles) == 1 else "queda")</span>
+<span class="ln">    puntaje = sum(PESOS[c] * v for c, v in o["puntos"].items()) / 5</span>
+<span class="ln">    resultados.append((nombre, estado, puntaje))</span>
+<span class="ln"></span>
+<span class="ln">print(f"Escenario: residencia={RESIDENCIA}, puerta={EXIGE_PUERTA}, permisos={EXIGE_PERMISOS}, borrado={EXIGE_BORRADO}, personas={PERSONAS}\n")</span>
+<span class="ln">print(f"{'Opcion':26} {'Filtro':24} Puntaje (0 a 100)")</span>
+<span class="ln">for nombre, estado, puntaje in sorted(resultados, key=lambda r: (r[1] == "DESCARTADA", -r[2])):</span>
+<span class="ln">    texto = "-" if estado == "DESCARTADA" else f"{puntaje:.0f}"</span>
+<span class="ln">    print(f"{nombre:26} {estado:24} {texto}")</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 61 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><div class="cmd-l"><code>python elegir.py</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>python3 elegir.py</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Mira la tabla: qué opción queda sin condiciones y cuáles con condiciones.</span></li><li><span>Cambia <code>RESIDENCIA = "region"</code> a <code>"propia"</code> y <code>PERSONAS = 2</code> a <code>1</code>, y vuelve a correrlo.</span></li><li><span>Pon <code>EXIGE_PERMISOS = False</code> y mira qué pasa con el estado de B y C, y con el puntaje de todas: ¿decide el puntaje o decide el filtro?</span></li></ol><p><b>Qué observar:</b> con el escenario del 12 de marzo (el texto puede vivir en una nube de la región, los cuatro excluyentes y dos personas), la salida es: D «queda» con 76, C «queda, con condiciones» con 73, B con 72 y A con 70. Solo D queda sin condiciones porque la ACL y los vectores viven en la misma base. Con <code>RESIDENCIA = "propia"</code> y una sola persona, A y D quedan descartadas: A porque corre en la nube de un proveedor, y D porque exige dos personas; sobreviven C (73) y B (72). Con <code>EXIGE_PERMISOS = False</code>, B y C pasan a «queda» y solo A conserva condiciones, pero los puntajes no cambian. Los puntajes están a 3 o 4 puntos unos de otros: una valoración cualitativa no distingue esa diferencia, así que lo que decide es el filtro. Las cifras son de ejemplo y cambian si cambias las celdas o los pesos.</p></div><div class="prose"><p>El resultado del 12 de marzo, escrito como el ADR que firmó Valeria. Es un formato corporativo propuesto, no un estándar:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">adr: 0008</span>
+<span class="ln">titulo: "Base de conocimiento a la medida con piezas abiertas"</span>
+<span class="ln">estado: aceptado</span>
+<span class="ln">fecha: 2027-03-12</span>
+<span class="ln">propone: raldana</span>
+<span class="ln">decide: vquintero</span>
+<span class="ln">requisitos_excluyentes:</span>
+<span class="ln">  - lo restringido no entra al índice</span>
+<span class="ln">  - lo confidencial solo viaja a modelos aprobados por la puerta, con contrato sin retención</span>
+<span class="ln">  - permisos por documento, sincronizados cada 15 minutos</span>
+<span class="ln">  - borrado verificable en todas las copias en 30 días o menos</span>
+<span class="ln">decision:</span>
+<span class="ln">  extractor: abierto (ejemplo: Docling)</span>
+<span class="ln">  embeddings: modelo abierto multilingüe, en la infraestructura de la empresa</span>
+<span class="ln">  indice: PostgreSQL con pgvector y búsqueda de texto completo</span>
+<span class="ln">  reordenador: abierto, local</span>
+<span class="ln">  generacion: enterprise-fast por la puerta de modelos</span>
+<span class="ln">alternativa_documentada: servicio administrado de una nube</span>
+<span class="ln">revisar_si: cambia el equipo disponible o la puerta admite embeddings administrados</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>La alternativa queda escrita con la condición que la reabriría. Un ADR que no dice qué lo haría cambiar es una opinión con fecha.</p></div><div class="caso"><b>Un caso real</b><p>Un operador de fibra hasta el hogar (<i>fiber to the home</i>, FTTH) de la región eligió un servicio administrado porque «en una semana había un asistente funcionando». Funcionó, y a los dos meses la delegada de protección de datos preguntó dónde estaban las copias de los documentos de clientes: en el almacén del servicio, en los registros de la nube y en el modelo de embeddings de un tercero. Nadie había anotado esos tres lugares. No cambiaron de opción: documentaron cada copia, fijaron la región y acordaron plazos de borrado con cada proveedor. La lección es que la opción no era el problema; lo era no haber escrito antes dónde se permite que viva cada dato.</p></div><div class="ml"><b>En la práctica</b><p><b>La hoja de Rubén.</b> Antes del viernes, Rubén Aldana lee la documentación de cada candidato, no su publicidad, y escribe en cada celda de la matriz de dónde salió: el enlace y la fecha. Irene Castaño revisa las cuatro filas de los excluyentes y pide una más: que el ADR diga quién del equipo vuelve a mirar la elección y cuándo. Valeria Quintero decide el viernes 12 y lo registra como el ADR 0008. Esa misma semana Rubén y Celia empiezan a juntar las preguntas reales del centro de atención: antes de construir nada, el equipo escribe con qué se va a medir (capítulo 3).</p></div></section>
+<section><h2>La práctica recomendada</h2><div class="prose"><p>La práctica recomendada: <b>Antes de elegir dónde se busca, decide dónde se permite que viva cada dato.</b></p><p>La elección entre las cuatro maneras no es técnica primero: es un conjunto de requisitos escritos. Lo que no cumple un excluyente se descarta; entre las que quedan, se puntúa.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿Qué diferencia hay entre una plataforma abierta y un framework?</summary><p>La plataforma se instala y se opera como un servicio con interfaz y trae casi toda la tubería; el framework es una biblioteca dentro de tu aplicación y tú programas la tubería uniendo componentes.</p></details><details><summary>¿Por qué los permisos por documento son tuyos en las cuatro opciones?</summary><p>Porque ninguna trae resuelto el conector que lee en cada fuente quién puede abrir cada documento y lo traduce a los grupos de la empresa; algunas ofrecen filtros por metadatos o ACL nativas para ciertas fuentes, pero el resto hay que programarlo y probarlo.</p></details><details><summary>¿Qué texto ve el modelo de embeddings y por qué importa para lo confidencial?</summary><p>Todo el texto de la base, al indexar, y cada pregunta. Si es por API, todo el texto sale de casa; por eso para lo confidencial se decide una vez y con cuidado.</p></details><details><summary>¿Por qué se filtra con los excluyentes antes de puntuar?</summary><p>Porque una opción que viola un requisito de seguridad podría ganar por sumar puntos en velocidad o costo; los excluyentes no se compensan con puntos.</p></details><details><summary>¿Cuáles son las cuatro preguntas que se le hacen a cada paso que sale de casa?</summary><p>Residencia (dónde se procesa y se guarda), retención (qué conserva y cuánto), lectura (quién del proveedor puede leerlo) y uso (si se emplea para entrenar o mejorar modelos).</p></details><details><summary>¿Qué debe decir un ADR además de la decisión?</summary><p>Los requisitos que la condicionaron, la alternativa documentada y qué cambio la haría reabrir.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué es la residencia de datos y en qué se diferencia de la soberanía de datos?<small>Pista: busca «data residency vs data sovereignty».</small></li><li>¿Qué es un contrato de procesamiento de datos y qué cláusulas importan para un proveedor de IA?<small>Pista: busca «data processing agreement AI provider retention».</small></li><li>¿Qué rubros forman el costo total de propiedad de un servicio administrado frente a uno autoalojado y cuáles se olvidan con más frecuencia?<small>Pista: busca «total cost of ownership managed vs self-hosted».</small></li><li>¿Qué significa que un software de código abierto tenga licencia MIT, Apache-2.0 o una «basada en Apache 2.0 con condiciones adicionales»?<small>Pista: busca «MIT vs Apache 2.0 license differences».</small></li><li>¿Qué es una cuenta de servicio de solo lectura y por qué se prefiere para leer las fuentes?<small>Pista: busca «read-only service account principle of least privilege».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://docs.aws.amazon.com/bedrock/latest/userguide/kb-how-it-works.html" target="_blank" rel="noopener">Amazon Bedrock: cómo funcionan las bases de conocimiento <small>documentación oficial, en inglés</small></a><a class="vid" href="https://learn.microsoft.com/en-us/azure/search/search-what-is-azure-search" target="_blank" rel="noopener">Azure AI Search (Foundry IQ): introducción <small>documentación oficial, en inglés</small></a><a class="vid" href="https://docs.cloud.google.com/vertex-ai/generative-ai/docs/rag-overview" target="_blank" rel="noopener">Google Cloud: descripción general de RAG Engine <small>documentación oficial, en inglés</small></a><a class="vid" href="https://github.com/infiniflow/ragflow" target="_blank" rel="noopener">RAGFlow <small>repositorio y documentación de la plataforma, en inglés</small></a><a class="vid" href="https://github.com/docling-project/docling" target="_blank" rel="noopener">Docling <small>el extractor abierto del ejemplo, en inglés</small></a><a class="vid" href="https://aaramirez.github.io/plataforma-agentica-empresarial/12-conocimiento-y-memoria.html" target="_blank" rel="noopener">Plataforma agéntica empresarial: conocimiento y memoria <small>el RAG con permisos dentro de la plataforma</small></a><a class="vid" href="https://aaramirez.github.io/adopcion-de-ia/08-comprar-o-construir.html" target="_blank" rel="noopener">IA en la empresa: comprar o construir <small>la decisión de fondo, a nivel de organización</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+  const raiz=document.querySelector('[id="02-lab-1"]');
+  const $=s=>raiz.querySelector(s);
+  const H=['Fuente (la carpeta)','Extracción','Partición','Embeddings','Almacén (texto, vector, ACL)','Reordenador','Generación','Registros y trazas'];
+  const LOC=['en casa','en una nube de la empresa','en un proveedor'];
+    function ubic(op,mod){
+    let u;
+    if(op==='A')u=[0,1,1,2,1,2,2,1];
+    else{u=[0,0,0,mod?0:2,0,mod?0:2,2,0];}
+    return u;
+  }
+  const DOC={c:'POL-FIN-013',i:'MAN-AT-021',p:'MAN-AT-087'};
+  function pintar(){
+    const op=$('#rg02l1-op').value,doc=$('#rg02l1-doc').value,mod=$('#rg02l1-mod').checked,pue=$('#rg02l1-pue').checked;
+    $('#rg02l1-mod').disabled=op==='A';
+    const u=ubic(op,mod);
+    let s='',viol=[];
+    H.forEach((h,i)=>{
+      const y=2+i*40;
+      let vi=false;
+      if(doc==='c'&&u[i]===2&&!(i===6&&pue)){vi=true;viol.push(h);}
+      if(i===6&&!pue&&doc!=='i'){vi=true;if(!viol.includes(h))viol.push(h);}
+      s+=`<g class="l${u[i]}${vi?' vi':''}"><rect class="c" x="2" y="${y}" width="436" height="34" rx="6"/><text class="n" x="12" y="${y+21}">${i+1}  ${h}</text><rect class="k" x="226" y="${y+6}" width="200" height="22" rx="11"/><text x="326" y="${y+21}" text-anchor="middle">${LOC[u[i]]}</text></g>`;
+      if(i<7)s+=`<path d="M220 ${y+34}L220 ${y+40}"/>`;
+    });
+    const fig=$('#rg02l1-fig');fig.setAttribute('viewBox','0 0 440 322');fig.innerHTML=s;
+    const fuera=u.filter(x=>x===2).length,nube=u.filter(x=>x===1).length;
+    let h='<b>'+DOC[doc]+' en la opción '+op+': el texto sale a un proveedor en '+fuera+' de 8 pasos y vive en una nube de la empresa en '+nube+'.</b>';
+    const cop=[];
+    if(u[6]===2)cop.push('el proveedor del modelo (durante el plazo que diga su contrato)');
+    if(u[3]===2)cop.push('el proveedor de embeddings');
+    if(u[5]===2)cop.push('el proveedor del reordenador');
+    if(u[1]===1)cop.push('el servicio de la nube');
+    if(cop.length)h+=' Pueden leer el texto, además de la empresa: '+cop.join(', ')+'.';
+    else h+=' Solo lo leen quienes operan las máquinas de la empresa.';
+    if(doc==='c'){
+      if(viol.length)h+=' <b class="warn">Choca con el requisito de lo confidencial:</b> sale en «'+viol.join('», «')+'» sin ir por la puerta de modelos con contrato sin retención.';
+      else h+=' <b class="ok">Cumple el requisito de lo confidencial:</b> el único paso que sale es la generación, por la puerta y con contrato sin retención.';
+    }
+    if(doc==='p')h+=' <b class="warn">Son datos personales de un cliente:</b> cada paso en que salen es una copia más que hay que poder borrar (capítulo 14)'+(!pue?', y sin la puerta no hay registro de a qué proveedor se enviaron':'')+'.';
+    if(doc==='i')h+=' Un documento interno puede ir al proveedor aprobado; aun así conviene conocer el camino.';
+    if(op==='A')h+=' En esta categoría la extracción y los embeddings suelen ser del propio servicio, con modelos de su catálogo.';
+    $('#rg02l1-out').innerHTML='<span>'+h+'</span>';
+  }
+  raiz.querySelectorAll('select,input').forEach(e=>{e.addEventListener('input',pintar);e.addEventListener('change',pintar);});
+  pintar();
+})();
+</script>
+<script>
+(function(){
+  const raiz=document.querySelector('[id="02-lab-2"]');
+  const $=s=>raiz.querySelector(s);
+  /* 2 = cumple, 1 = con condiciones, 0 = no cumple */
+  const O=[
+    {n:'A  Servicio administrado',min:0,res:{'sin restriccion':2,region:1,propia:0},pue:1,prm:1,bor:1,pt:[3,5,5,2,3],
+     rz:{res:'el servicio corre en la nube de un proveedor',pue:'usa modelos de su catálogo: comprueba si admite uno propio o si la puerta puede intermediarlos',prm:'hay filtros por metadatos, pero el conector de permisos lo escribes tú',bor:'confirma qué copias guarda el servicio fuera de tu cuenta',per:''}},
+    {n:'B  Plataforma abierta',min:1,res:{'sin restriccion':2,region:2,propia:2},pue:2,prm:1,bor:2,pt:[4,4,3,3,4],
+     rz:{res:'',pue:'',prm:'revisa si los permisos son por documento o por base de conocimiento',bor:'',per:'hace falta al menos una persona que la instale y la opere'}},
+    {n:'C  Framework',min:1,res:{'sin restriccion':2,region:2,propia:2},pue:2,prm:1,bor:2,pt:[4,3,3,4,4],
+     rz:{res:'',pue:'',prm:'el filtro y el conector los programas tú',bor:'',per:'hace falta al menos una persona que programe y opere la tubería'}},
+    {n:'D  A la medida',min:2,res:{'sin restriccion':2,region:2,propia:2},pue:2,prm:2,bor:2,pt:[5,2,2,5,4],
+     rz:{res:'',pue:'',prm:'',bor:'',per:'necesita dos personas: se eligen, se unen y se operan todas las piezas'}}
+  ];
+  const PESO=[30,15,20,20,15];
+  const VOL=[10000,52000,200000,1000000,5000000,20000000];
+  const f0=n=>Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g,'.');
+  const f1=n=>n.toFixed(1).replace('.',',');
+  function mem(n){const mb=n*1024*4/1e6;return mb>=1000?f1(mb/1000)+' GB':f0(mb)+' MB';}
+  function pintar(){
+    const res=$('#rg02l2-res').value,per=+$('#rg02l2-per').value,pue=$('#rg02l2-pue').checked,prm=$('#rg02l2-prm').checked,bor=$('#rg02l2-bor').checked,vol=VOL[+$('#rg02l2-v').value];
+    $('#rg02l2-vo').textContent=f0(vol);
+    const R=O.map(o=>{
+      const niv=[{k:'res',v:o.res[res]}];
+      if(pue)niv.push({k:'pue',v:o.pue});
+      if(prm)niv.push({k:'prm',v:o.prm});
+      if(bor)niv.push({k:'bor',v:o.bor});
+      if(per<o.min)niv.push({k:'per',v:0});
+      const min=Math.min(...niv.map(x=>x.v));
+      const motivos=niv.filter(x=>x.v<2).map(x=>({k:x.k,v:x.v,t:o.rz[x.k]||''})).filter(x=>x.t);
+      const puntaje=o.pt.reduce((a,v,i)=>a+v*PESO[i],0)/5;
+      return {o,est:min===0?'de':(min===1?'co':'ok'),puntaje,motivos};
+    });
+    const orden=R.slice().sort((a,b)=>(a.est==='de')-(b.est==='de')||b.puntaje-a.puntaje);
+    let s='';
+    orden.forEach((r,i)=>{
+      const y=2+i*70;
+      const etq=r.est==='de'?'Descartada':(r.est==='co'?'Queda, con condiciones':'Queda');
+      s+=`<g class="${r.est}"><rect class="c" x="2" y="${y}" width="436" height="64" rx="8"/><text class="n" x="14" y="${y+22}">${r.o.n}</text><text class="m" x="14" y="${y+40}">${etq}</text>`;
+      if(r.est!=='de'){s+=`<rect class="bf" x="14" y="${y+48}" width="300" height="8" rx="4"/><rect class="b" x="14" y="${y+48}" width="${r.puntaje*3}" height="8" rx="4"/><text class="n" x="326" y="${y+56}">${Math.round(r.puntaje)} de 100</text>`;}
+      else{s+=`<text class="m" x="14" y="${y+57}">sin puntaje: un excluyente no se compensa con puntos</text>`;}
+      s+='</g>';
+    });
+    const fig=$('#rg02l2-fig');fig.setAttribute('viewBox','0 0 440 282');fig.innerHTML=s;
+    const vivas=orden.filter(r=>r.est!=='de');
+    let h;
+    if(!vivas.length)h='<b class="warn">Ninguna opción cumple todos los requisitos.</b> Hay que relajar uno (por ejemplo, el equipo disponible o dónde puede vivir el texto) o ampliar el equipo antes de elegir.';
+    else{
+      const g=vivas[0];
+      h='<b class="ok">Quedan '+vivas.length+' de 4. Primera por puntaje: '+g.o.n.replace(/\s+/g,' ')+' ('+Math.round(g.puntaje)+').</b>';
+      const dif=vivas.length>1?Math.round(g.puntaje-vivas[1].puntaje):null;
+      if(dif!==null)h+=' La diferencia con la segunda es de '+dif+' punto'+(dif===1?'':'s')+', dentro del margen de una valoración cualitativa: decide el filtro, no el puntaje.';
+      const cd=g.motivos.filter(m=>m.v===1);if(cd.length)h+=' Condiciones de la primera: '+cd.map(m=>m.t).join('; ')+'.';
+    }
+    const caidas=orden.filter(r=>r.est==='de').map(r=>r.o.n.replace(/\s+/g,' ')+(r.motivos.filter(m=>m.v===0).length?' ('+r.motivos.filter(m=>m.v===0)[0].t+')':''));
+    if(caidas.length)h+=' Descartadas: '+caidas.join('; ')+'.';
+    h+=' Con '+f0(vol)+' fragmentos de 1.024 dimensiones en float32, los vectores ocupan unos '+mem(vol)+' (sin contar el grafo del índice).';
+    $('#rg02l2-out').innerHTML='<span>'+h+'</span>';
+  }
+  raiz.querySelectorAll('select,input').forEach(e=>{e.addEventListener('input',pintar);e.addEventListener('change',pintar);});
+  pintar();
+})();
+</script>
+</body>
+</html>

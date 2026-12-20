@@ -1,0 +1,757 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Búsqueda híbrida · RAG en producción · RAG en producción</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Cómo construir, asegurar y operar un sistema de generación aumentada por recuperación (RAG) que responde con los documentos de la empresa: las opciones de implementación (servicio administrado, plataforma abierta, framework o a la medida), la evaluación primero, la tubería de indexación (documentos, partición, embeddings, base vectorial, frescura), la tubería de consulta (búsqueda híbrida, reordenamiento, reescritura, citas, RAG agéntico y GraphRAG) y la seguridad y la privacidad de punta a punta: permisos, datos personales, borrado, ataques y operación.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="busqueda-hibrida">
+<header class="topbar"><a class="brand" href="index.html">RAG en <b>producción</b></a><span class="eyebrow">Curso visual e interactivo · Datos e inteligencia artificial</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 09 DE 16</span><h1>Búsqueda híbrida, fusión y reordenamiento</h1><p class="lede">El miércoles 28 de abril de 2027 Germán Toledo le pregunta al piloto qué significa el error E-214 y recibe, con mucha seguridad, la explicación de otro código. Los vectores entienden de qué se habla y se confunden con lo exacto; las palabras hacen lo contrario. Este capítulo junta las dos búsquedas, las fusiona sin discutir escalas y deja que un reordenador lea los 50 candidatos y elija los 5 que llegan al modelo.</p><p class="descargas"><a href="09-busqueda-hibrida.md" download>Descargar en Markdown (.md)</a><a href="curso-completo.md" download>El curso completo (.md)</a></p></header>
+<section><h2>Lo que los vectores no encuentran: códigos de error, números de factura y siglas</h2><div class="prose"><p>Miércoles 28 de abril de 2027. La tubería de indexación ya extrae con estructura y parte por encabezados (la v1 de los capítulos 4 y 5). Su <b>exhaustividad@5</b> (<i>recall@5</i>, la fracción de preguntas cuyo fragmento correcto queda entre los 5 primeros) es de 0,66 en las 100 preguntas con respuesta del <b>conjunto dorado</b> (<i>golden set</i>, las preguntas con respuesta conocida del capítulo 3), el <code>conjunto-dorado-v1</code>. Germán Toledo, jefe de técnicos, prueba el piloto con la pregunta Q-014 del conjunto: «¿Qué significa el error E-214?». La respuesta es fluida y falsa: explica que hay que restablecer la contraseña de la red inalámbrica, que es lo que significa <b>E-205</b>. Los dos códigos están en el mismo documento, <code>MAN-TEC-044</code>, uno al lado del otro, y la búsqueda trajo el equivocado.</p></div><div class="analogia"><b>Imagínalo así</b><p>Un bibliotecario que atiende por el sentido de lo que le piden encuentra «el libro sobre cómo devolver dinero» aunque no se llame así, pero si le pides «el expediente 214» te trae el 205: para él, los dos son «un expediente». Otro, que solo mira etiquetas, te trae el 214 exacto y se queda sin palabras cuando preguntas «¿cómo le devuelvo la plata a un cliente?». Necesitas a los dos en el mismo mostrador.</p></div><div class="prose"><p>La <b>búsqueda vectorial</b> o <b>semántica</b> (<i>vector search</i>, <i>semantic search</i>) convierte la pregunta y cada <b>fragmento</b> (<i>chunk</i>) en un <b>embedding</b>, una lista de números, y devuelve los más cercanos. Es buena para el sentido y mala para lo exacto, por una razón de diseño: el modelo de embeddings comprime el texto en unos cientos de dimensiones y reparte esas dimensiones entre los temas que vio al entrenarse. «E-214», «E-205» y «E-241» son, para él, casi el mismo objeto: un código de error de un equipo. Lo que los distingue es un dígito, y un dígito pesa poco en el vector. Lo mismo pasa con tres familias de textos de la empresa ficticia:</p><ul><li><b>Códigos y números de serie</b>: <code>E-214</code>, <code>MAN-TEC-044</code>, el número de serie de un equipo.</li><li><b>Identificadores</b>: un número de factura como <code>FAC-2027-004512</code> o de cliente como <code>CLI-104233</code>. El vector sabe que hay una «factura», no cuál.</li><li><b>Siglas</b>: «NC» (nota de crédito) se parece, para el modelo, a cualquier otra sigla de dos letras que haya visto, y en un manual técnico «NC» podría ser otra cosa.</li></ul><p>La <b>búsqueda léxica</b> o <b>por palabras</b> (<i>lexical search</i>, <i>keyword search</i>) tiene los defectos contrarios: encuentra el código exacto y no sabe que «devolver la plata» y «reembolso» son lo mismo. De ahí la <b>búsqueda híbrida</b> (<i>hybrid search</i>): correr las dos y fusionar las listas, con la <b>fusión por rango recíproco</b> (<i>Reciprocal Rank Fusion</i>, RRF), que se explica más abajo. Combinar métodos de búsqueda es una idea anterior a los vectores, y la mezcla de palabras y vectores es hoy un punto de partida habitual en los sistemas de generación aumentada por recuperación (<i>retrieval-augmented generation</i>, RAG), como muestran las herramientas del mercado que se citan más adelante.</p></div><figure class="fig fig-comparacion" id="09-diagrama-1"><div class="lienzo"><svg viewBox="0 0 380 440" role="img" aria-label="Lo que cada método ve ante la pregunta «¿Qué significa el error E-214?». Arriba, el espacio de vectores: los fragmentos E-205, E-241 y E-214 caen casi en el mismo lugar, cerca de la pregunta, y el vector no distingue un código de otro. Abajo, el índice de palabras de BM25: la palabra e-214 aparece en un solo fragmento, el de MAN-TEC-044 que explica ese código, y lo devuelve primero.">
+<defs><marker id="c9d1-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="14" y="22" class="t t-xs t-b t-m" text-anchor="start">LA MISMA PREGUNTA, DOS MANERAS DE MIRAR</text>
+<rect x="14" y="36" width="352" height="188" rx="8" class="c-tra"/>
+<text x="190" y="58" class="t t-b k-tra" text-anchor="middle">Vectores: el significado</text>
+<circle cx="150" cy="130" r="48" class="caja" style="stroke-dasharray:4 4"/>
+<circle cx="132" cy="120" r="9" class="c-apl"/><text x="132" y="105" class="t t-s" text-anchor="middle">E-205</text>
+<circle cx="162" cy="126" r="9" class="c-apl"/><text x="176" y="116" class="t t-s">E-241</text>
+<circle cx="146" cy="150" r="9" class="c-apl"/><text x="146" y="174" class="t t-s" text-anchor="middle">E-214</text>
+<path d="M240 104l3 8 8 1-6 5 2 8-7-4-7 4 2-8-6-5 8-1z" style="fill:var(--accent)"/>
+<text x="262" y="118" class="t t-s k-red" text-anchor="start">pregunta</text>
+<text x="190" y="200" class="t t-s t-m" text-anchor="middle">Los tres códigos casi no se distinguen:</text>
+<text x="190" y="215" class="t t-s t-m" text-anchor="middle">el orden entre ellos es una moneda.</text>
+<rect x="14" y="236" width="352" height="170" rx="8" class="c-fis"/>
+<text x="190" y="258" class="t t-b k-fis" text-anchor="middle">BM25: las palabras</text>
+<rect x="28" y="270" width="324" height="25" rx="8" class="c-enl"/>
+<text x="40" y="287" class="t t-mono t-b k-enl" text-anchor="start">e-214</text>
+<text x="340" y="287" class="t t-s k-enl" text-anchor="end">MAN-TEC-044#1</text>
+<rect x="28" y="301" width="324" height="25" rx="8" class="caja"/>
+<text x="40" y="318" class="t t-mono t-b" text-anchor="start">e-205</text>
+<text x="340" y="318" class="t t-s t-m" text-anchor="end">MAN-TEC-044#2</text>
+<rect x="28" y="332" width="324" height="25" rx="8" class="caja"/>
+<text x="40" y="349" class="t t-mono t-b" text-anchor="start">e-241</text>
+<text x="340" y="349" class="t t-s t-m" text-anchor="end">MAN-TEC-044#3</text>
+<rect x="28" y="363" width="324" height="25" rx="8" class="caja"/>
+<text x="40" y="380" class="t t-mono t-b" text-anchor="start">sincronía</text>
+<text x="340" y="380" class="t t-s t-m" text-anchor="end">MAN-TEC-044#1, MAN-TEC-099#1</text>
+<text x="190" y="398" class="t t-s k-enl" text-anchor="middle">«e-214» está en un solo fragmento: lugar 1</text>
+<text x="190" y="428" class="t t-s t-m" text-anchor="middle">Por eso la búsqueda híbrida corre las dos.</text>
+</svg></div><figcaption><b>La misma pregunta, dos maneras de mirar.</b> A la izquierda, el espacio de vectores: los códigos E-205, E-241 y E-214 caen juntos, y la pregunta cae cerca del grupo, de modo que el orden entre ellos es casi una moneda. A la derecha, el índice de palabras de BM25 (la búsqueda por palabras de la sección siguiente): «e-214» aparece en un solo fragmento y lo devuelve primero. El mapa es esquemático, no una proyección real.</figcaption></figure><div class="prose"><p>No es una rareza de un código en particular. Lo primero que hace Rubén Aldana es lo que enseña el capítulo 3: apartar del conjunto dorado las preguntas que traen un código, una sigla o un número de factura, y mirar sus fallas por separado, porque en el promedio de las 100 preguntas se diluyen. Esa lectura de las fallas, y no una moda, es lo que justifica el trabajo del capítulo.</p></div><div class="lab" id="09-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Híbrida contra vectorial: prueba preguntas con códigos y con conceptos y mira qué encuentra cada método y la fusión</h3></div><p class="hint">Empieza con Q-014 y cambia entre «solo palabras», «solo vectores» e «híbrida con RRF»: mira en qué lugar queda el fragmento correcto (resaltado en verde). Sigue con «devolver la plata» y con la sigla NC. Después mueve la constante k de RRF (la fusión por rango recíproco de la sección 3) y prueba «híbrida sumando puntajes». ¿En qué pregunta gana cada método? ¿Qué le pasa a la pregunta con otras palabras en la fusión, aunque los vectores la encuentren primero?</p><style>
+[id="09-lab-1"]{max-width:640px;width:100%}
+[id="09-lab-1"] .rg09l1-tx{display:grid;gap:4px;font:600 .82rem var(--f-display);color:var(--muted)}
+[id="09-lab-1"] .rg09l1-tx input{font:500 .92rem var(--f-display);padding:7px 9px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);width:100%;box-sizing:border-box;min-width:0}
+[id="09-lab-1"] .rg09l1-svg{width:100%;height:auto;display:block;background:var(--card);border-radius:8px}
+[id="09-lab-1"] .rg09l1-svg text{font-family:var(--f-display)}
+[id="09-lab-1"] .rg09l1-txt{font:400 .86rem/1.4 var(--f-display);color:var(--muted);margin:0;overflow-wrap:anywhere}
+[id="09-lab-1"] .rg09l1-txt b{color:var(--ink)}
+</style>
+<div class="opciones">
+  <label>Pregunta
+    <select class="rg09l1-p">
+      <option value="0">Q-014: ¿Qué significa el error E-214?</option>
+      <option value="1">Q-001: monto máximo de un reembolso</option>
+      <option value="2">Con otras palabras: «devolver la plata»</option>
+      <option value="3">Q-027: ¿cuánto cuesta reconectar a un comercio?</option>
+      <option value="4">Una sigla: ¿qué es una NC?</option>
+      <option value="5">Un número de factura</option>
+      <option value="6">Otra: escribe la tuya</option>
+    </select></label>
+</div>
+<label class="rg09l1-tx">Consulta (puedes editarla)
+  <input type="text" class="rg09l1-q" maxlength="140" autocomplete="off"></label>
+<div class="btns" role="group" aria-label="Método de búsqueda">
+  <button type="button" data-m="b" aria-pressed="false">Solo palabras (BM25)</button>
+  <button type="button" data-m="v" aria-pressed="false">Solo vectores</button>
+  <button type="button" data-m="r" aria-pressed="true">Híbrida con RRF</button>
+  <button type="button" data-m="s" aria-pressed="false">Híbrida sumando puntajes</button>
+</div>
+<div class="ctls">
+  <label class="ctl">Constante k de la fusión por rango (RRF) <output class="rg09l1-ko">60</output><input type="range" class="rg09l1-k" min="1" max="100" step="1" value="60"></label>
+</div>
+<svg class="rg09l1-svg" viewBox="0 0 360 250" role="img" aria-label="Los primeros fragmentos que devuelve el método elegido, con su puntaje; el fragmento correcto aparece resaltado"></svg>
+<p class="rg09l1-txt"></p>
+<div class="readout texto" aria-live="polite"><span class="rg09l1-out"></span></div>
+<p class="hint">Es una simulación didáctica: 15 fragmentos del minicorpus, un BM25 calculado de verdad y un «modelo de embeddings» de juguete (un diccionario de conceptos hecho a mano). Un modelo real se parece en lo que importa aquí: entiende sinónimos y casi no distingue un código de otro.</p></div></section>
+<section><h2>BM25 (<i>Best Matching 25</i>): la búsqueda por palabras que sigue vigente</h2><div class="prose"><p><b>BM25</b> (<i>Best Matching 25</i>, «mejor coincidencia 25») es una función de puntaje de la familia <b>Okapi</b>, desarrollada por Stephen Robertson y colaboradores en los años noventa y probada en las evaluaciones TREC (<i>Text REtrieval Conference</i>, una serie anual de pruebas públicas de sistemas de búsqueda). Treinta años después sigue siendo el estándar de la búsqueda por palabras porque es barata, no necesita entrenamiento y se explica con tres ideas, que se aplican a cada palabra de la pregunta y se suman:</p><ol class="steps"><li><span><b>Rareza</b>, que en la fórmula se llama <b>IDF</b> (<i>inverse document frequency</i>, frecuencia inversa de documento). Una palabra que está en pocos fragmentos dice mucho; una que está en todos, nada. En el minicorpus de la práctica, <code>e-214</code> está en 1 de 15 fragmentos y vale 2,37; <code>reembolso</code>, en 4, y vale 1,27. En los 52.000 fragmentos reales la diferencia es mucho mayor.</span></li><li><span><b>Saturación de la frecuencia</b>. Repetir una palabra suma cada vez menos: con el parámetro <code>k1 = 1,2</code>, que aparezca 2 veces vale 1,38 veces lo que vale 1, no el doble; 10 veces, 1,96.</span></li><li><span><b>Longitud</b>. El mismo término pesa menos en un fragmento largo que en uno corto; el parámetro <code>b = 0,75</code> fija cuánto.</span></li></ol><p>La fórmula es la suma, sobre las palabras de la pregunta, de <code>IDF × frecuencia × (k1 + 1) / (frecuencia + k1 × (1 − b + b × largo / largo_promedio))</code>. Es el cálculo que implementa <code>hibrida.py</code> más abajo, y que explican con detalle Robertson y Zaragoza en <a href="https://www.staff.city.ac.uk/~sbrp622/papers/foundations_bm25_review.pdf" target="_blank" rel="noopener"><i>The Probabilistic Relevance Framework: BM25 and Beyond</i></a>.</p></div><figure class="fig fig-esquema" id="09-diagrama-2"><div class="lienzo"><svg viewBox="0 0 380 500" role="img" aria-label="Los tres ingredientes de BM25. Rareza (IDF): en el minicorpus de 15 fragmentos, e-214 aparece en 1 y vale 2,37; reembolso aparece en 4 y vale 1,27; equipo aparece en 5 y vale 1,07. Saturación de la frecuencia con k1 = 1,2: repetir una palabra 1, 2, 3, 4, 6 y 10 veces da 1,00, 1,38, 1,57, 1,69, 1,83 y 1,96, nunca el doble. Longitud: un fragmento más largo que el promedio de 13,8 palabras puntúa menos por la misma palabra, con b = 0,75.">
+<defs><marker id="c9d2-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="14" y="22" class="t t-xs t-b t-m" text-anchor="start">BM25: TRES INGREDIENTES POR PALABRA</text>
+<rect x="14" y="36" width="352" height="120" rx="8" class="caja"/>
+<text x="26" y="58" class="t t-b" text-anchor="start">1. Rareza (IDF): pocas veces, más peso</text>
+<text x="26" y="85" class="t t-mono t-s" text-anchor="start">e-214</text>
+<rect x="104" y="72" width="147" height="16" rx="3" class="c-fis"/>
+<text x="258.94" y="85" class="t t-s t-m" text-anchor="start">2,37  (en 1 de 15)</text>
+<text x="26" y="111" class="t t-mono t-s" text-anchor="start">reembolso</text>
+<rect x="104" y="98" width="79" height="16" rx="3" class="c-fis"/>
+<text x="190.74" y="111" class="t t-s t-m" text-anchor="start">1,27  (en 4 de 15)</text>
+<text x="26" y="137" class="t t-mono t-s" text-anchor="start">equipo</text>
+<rect x="104" y="124" width="66" height="16" rx="3" class="c-fis"/>
+<text x="178.34" y="137" class="t t-s t-m" text-anchor="start">1,07  (en 5 de 15)</text>
+<rect x="14" y="166" width="352" height="176" rx="8" class="caja"/>
+<text x="26" y="188" class="t t-b" text-anchor="start">2. Saturación (k1 = 1,2): repetir suma menos</text>
+<rect x="30" y="262" width="40" height="52" rx="3" class="c-red"/>
+<text x="50" y="258.0" class="t t-s t-b" text-anchor="middle">1,00</text>
+<text x="50" y="330" class="t t-s t-m" text-anchor="middle">1×</text>
+<rect x="84" y="242" width="40" height="72" rx="3" class="c-red"/>
+<text x="104" y="238.24" class="t t-s t-b" text-anchor="middle">1,38</text>
+<text x="104" y="330" class="t t-s t-m" text-anchor="middle">2×</text>
+<rect x="138" y="232" width="40" height="82" rx="3" class="c-red"/>
+<text x="158" y="228.36" class="t t-s t-b" text-anchor="middle">1,57</text>
+<text x="158" y="330" class="t t-s t-m" text-anchor="middle">3×</text>
+<rect x="192" y="226" width="40" height="88" rx="3" class="c-red"/>
+<text x="212" y="222.12" class="t t-s t-b" text-anchor="middle">1,69</text>
+<text x="212" y="330" class="t t-s t-m" text-anchor="middle">4×</text>
+<rect x="246" y="219" width="40" height="95" rx="3" class="c-red"/>
+<text x="266" y="214.84" class="t t-s t-b" text-anchor="middle">1,83</text>
+<text x="266" y="330" class="t t-s t-m" text-anchor="middle">6×</text>
+<rect x="300" y="212" width="40" height="102" rx="3" class="c-red"/>
+<text x="320" y="208.07999999999998" class="t t-s t-b" text-anchor="middle">1,96</text>
+<text x="320" y="330" class="t t-s t-m" text-anchor="middle">10×</text>
+<rect x="14" y="352" width="352" height="134" rx="8" class="caja"/>
+<text x="26" y="374" class="t t-b" text-anchor="start">3. Longitud: más largo, menos peso</text>
+<text x="26" y="394" class="t t-s" text-anchor="start">Un fragmento más largo que el promedio (13,8 palabras</text>
+<text x="26" y="409" class="t t-s" text-anchor="start">en el minicorpus) diluye la palabra. El parámetro b =</text>
+<text x="26" y="424" class="t t-s" text-anchor="start">0,75 dice cuánto.</text>
+<text x="26" y="445" class="t t-s t-m" text-anchor="start">El mismo «e-214» pesa menos en un fragmento de 60</text>
+<text x="26" y="460" class="t t-s t-m" text-anchor="start">palabras que en uno de 12.</text>
+</svg></div><figcaption><b>BM25 en tres ingredientes.</b> Arriba, la rareza: «e-214» pesa más que «reembolso» o «equipo» porque está en menos fragmentos. En el medio, la saturación: las barras suben cada vez menos al repetir la palabra. Abajo, la longitud: un fragmento más largo que el promedio diluye la palabra. Los números salen del minicorpus de 15 fragmentos de la práctica.</figcaption></figure><div class="prose"><p>Lo que BM25 no hace es tan importante como lo que hace:</p><ul><li><b>No entiende sinónimos ni variaciones.</b> «Reconectar» no coincide con «reconexión». Los analizadores de texto mitigan parte de eso con <b>derivación</b> (<i>stemming</i>, reducir cada palabra a su raíz) y con quitar tildes y palabras vacías; el laboratorio usa una derivación mínima, que solo quita la «s» del plural, y por eso falla en «reconectar».</li><li><b>Depende del analizador.</b> Cómo se parte <code>E-214</code> en palabras (¿«e-214», o «e» y «214»?) cambia lo que se encuentra. Si el analizador la parte en «e» y «214», la búsqueda sigue funcionando porque «214» es rara, pero un código como «E-2» se pierde. Conviene probar los códigos reales de la empresa contra el analizador antes de confiar.</li><li><b>Se calcula sobre el corpus.</b> Su IDF y su largo promedio salen de todos los fragmentos: cambian cuando el índice cambia (capítulo 8) y, en un índice con filtros de permisos, conviene decidir si se calculan sobre todo el corpus o solo sobre lo visible.</li></ul><p>Dónde vive BM25 depende de la base elegida (la matriz está en el <a href="https://aaramirez.github.io/rag-en-produccion/02-opciones-de-implementacion.html" target="_blank" rel="noopener">capítulo 2</a>). Ejemplos del mercado, a diciembre de 2026:</p><div class="tbl"><table><thead><tr><th>Opción</th><th>Qué ofrece para búsqueda por palabras</th><th>Detalle que conviene saber</th></tr></thead><tbody><tr><td>PostgreSQL, búsqueda de texto completo</td><td><code>tsvector</code>, <code>ts_rank</code> y <code>ts_rank_cd</code>, con diccionarios de español</td><td>Su ranking <b>no es BM25</b>: usa la frecuencia de las palabras y su cercanía, y su documentación aclara que no usa información global del corpus (<a href="https://www.postgresql.org/docs/current/textsearch-controls.html" target="_blank" rel="noopener">documentación</a>)</td></tr><tr><td>Extensiones de PostgreSQL con BM25, como <code>pg_search</code> de ParadeDB</td><td>Índice BM25 dentro de PostgreSQL</td><td>Hay que revisar licencia y operación; la edición comunitaria de ParadeDB es AGPLv3 (<a href="https://github.com/paradedb/paradedb" target="_blank" rel="noopener">repositorio</a>)</td></tr><tr><td>SQLite FTS5 (<i>Full-Text Search 5</i>, búsqueda de texto completo)</td><td>Función <code>bm25()</code>, con <code>k1 = 1,2</code> y <code>b = 0,75</code> fijos</td><td>Devuelve valores negativos: mejor es más negativo (<a href="https://www.sqlite.org/fts5.html" target="_blank" rel="noopener">documentación</a>). Sirve para las prácticas</td></tr><tr><td>Elasticsearch (sobre Lucene)</td><td>BM25 es su algoritmo de similitud por defecto (<a href="https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/similarity" target="_blank" rel="noopener">documentación</a>)</td><td>Otro servicio que operar; conviene si ya existe</td></tr><tr><td><code>rank-bm25</code> (Python)</td><td>Biblioteca en memoria</td><td>Para prototipos y pruebas, no para 52.000 fragmentos con permisos</td></tr></tbody></table></div><p>El ADR 0008 (<i>Architecture Decision Record</i>, registro de decisión de arquitectura) de la empresa ficticia eligió PostgreSQL con pgvector y la búsqueda de texto completo. Rubén anota la salvedad de la tabla: el ranking nativo no es BM25. Para esta tubería la consecuencia es menor de lo que parece, porque la búsqueda por palabras entrega <b>candidatos</b> (el código exacto aparece, sea cual sea el orden fino entre las coincidencias) y quien ordena al final es el reordenador. Si el conjunto dorado mostrara que el orden importa, la decisión se revisa con datos: es un cambio de pieza detrás de la misma consulta.</p></div></section>
+<section><h2>Fusión por rango recíproco (<i>Reciprocal Rank Fusion</i>, RRF)</h2><div class="prose"><p>Hay dos listas, una de BM25 y otra de vectores, y hay que hacer una. Sumar los puntajes parece natural y no funciona: BM25 devuelve números abiertos (en el laboratorio pasan de 5) y el coseno entre vectores nunca pasa de 1. Si se suman, manda BM25 y los vectores casi no cuentan; si se normalizan, la normalización depende de qué más haya en la lista. <b>La fusión por rango recíproco</b> (<i>Reciprocal Rank Fusion</i>, RRF), de Cormack, Clarke y Büttcher (SIGIR 2009, una conferencia internacional de recuperación de información), evita el problema ignorando los puntajes y mirando solo el <b>lugar</b> que ocupa cada fragmento en cada lista:</p><p><code>puntaje(fragmento) = suma, sobre las listas, de 1 / (k + lugar)</code></p><p>con <code>k = 60</code>, el valor que los autores fijaron en un estudio piloto y que mostró ser casi óptimo sin ser crítico. Un fragmento que aparece en las dos listas suma dos términos; uno que aparece en una sola, uno. Con Q-014: <code>MAN-TEC-044#1</code> (el fragmento del error E-214) está primero en BM25 y cuarto en vectores y suma 1/61 + 1/64 = 0,03202; <code>MAN-TEC-044#3</code> (el de la temperatura alta), que los vectores ponen primero y BM25 ni ve, suma 1/61 = 0,01639. Gana el que las dos listas respaldan.</p></div><figure class="fig fig-flujo" id="09-diagrama-3"><div class="lienzo"><svg viewBox="0 0 380 496" role="img" aria-label="Fusión por rango recíproco para la pregunta Q-014. La lista de BM25 trae MAN-TEC-044#1 (el fragmento del error E-214) en el lugar 1. La lista de vectores trae MAN-TEC-044#3 en el lugar 1, MAN-TEC-044#2 en el 2, POL-FIN-012#2 en el 3 y MAN-TEC-044#1 en el 4. Con k = 60, cada lugar aporta 1 dividido por 60 más el lugar: MAN-TEC-044#1 suma 1/61 más 1/64 y llega a 0,03202; MAN-TEC-044#3 queda en 0,01639, MAN-TEC-044#2 en 0,01613 y POL-FIN-012#2 en 0,01587. El orden fusionado es MAN-TEC-044#1, #3, #2 y POL-FIN-012#2.">
+<defs><marker id="c9d3-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="14" y="22" class="t t-xs t-b t-m" text-anchor="start">RRF CON k = 60, PREGUNTA Q-014</text>
+<rect x="14" y="36" width="170" height="124" rx="8" class="c-fis"/>
+<text x="99" y="58" class="t t-b k-fis" text-anchor="middle">Palabras (BM25)</text>
+<text x="99" y="90" class="t t-s" text-anchor="middle">1.  MAN-TEC-044#1</text>
+<rect x="196" y="36" width="170" height="124" rx="8" class="c-tra"/>
+<text x="281" y="58" class="t t-b k-tra" text-anchor="middle">Vectores</text>
+<text x="281" y="80" class="t t-s" text-anchor="middle">1.  MAN-TEC-044#3</text>
+<text x="281" y="97" class="t t-s" text-anchor="middle">2.  MAN-TEC-044#2</text>
+<text x="281" y="114" class="t t-s" text-anchor="middle">3.  POL-FIN-012#2</text>
+<text x="281" y="131" class="t t-s" text-anchor="middle">4.  MAN-TEC-044#1</text>
+<path d="M99 160L150 190" class="ln" style="stroke-width:1.6" marker-end="url(#c9d3-m)"/>
+<path d="M281 160L230 190" class="ln" style="stroke-width:1.6" marker-end="url(#c9d3-m)"/>
+<rect x="60" y="190" width="260" height="52" rx="8" class="caja"/>
+<text x="190" y="212" class="t t-b" text-anchor="middle">puntaje = 1 / (60 + lugar)</text>
+<text x="190" y="230" class="t t-s t-m" text-anchor="middle">se suma sobre las dos listas</text>
+<path d="M190 242L190 262" class="ln" style="stroke-width:1.6" marker-end="url(#c9d3-m)"/>
+<rect x="14" y="262" width="352" height="224" rx="8" class="c-red"/>
+<text x="190" y="282" class="t t-b k-red" text-anchor="middle">Lista fusionada</text>
+<rect x="26" y="294" width="328" height="38" rx="8" class="c-enl"/>
+<text x="36" y="318" class="t t-s t-b" text-anchor="start">1.  MAN-TEC-044#1</text>
+<text x="214" y="318" class="t t-s t-m" text-anchor="middle">1/61 + 1/64</text>
+<text x="344" y="318" class="t t-mono t-b" text-anchor="end">0,03202</text>
+<rect x="26" y="338" width="328" height="38" rx="8" class="caja"/>
+<text x="36" y="362" class="t t-s t-b" text-anchor="start">2.  MAN-TEC-044#3</text>
+<text x="214" y="362" class="t t-s t-m" text-anchor="middle">1/61</text>
+<text x="344" y="362" class="t t-mono t-b" text-anchor="end">0,01639</text>
+<rect x="26" y="382" width="328" height="38" rx="8" class="caja"/>
+<text x="36" y="406" class="t t-s t-b" text-anchor="start">3.  MAN-TEC-044#2</text>
+<text x="214" y="406" class="t t-s t-m" text-anchor="middle">1/62</text>
+<text x="344" y="406" class="t t-mono t-b" text-anchor="end">0,01613</text>
+<rect x="26" y="426" width="328" height="38" rx="8" class="caja"/>
+<text x="36" y="450" class="t t-s t-b" text-anchor="start">4.  POL-FIN-012#2</text>
+<text x="214" y="450" class="t t-s t-m" text-anchor="middle">1/63</text>
+<text x="344" y="450" class="t t-mono t-b" text-anchor="end">0,01587</text>
+</svg></div><figcaption><b>RRF sobre Q-014, con k = 60.</b> Arriba, las dos listas: BM25 trae solo <code>MAN-TEC-044#1</code>; los vectores traen <code>MAN-TEC-044#3</code>, <code>MAN-TEC-044#2</code>, <code>POL-FIN-012#2</code> y <code>MAN-TEC-044#1</code>. En el centro, cada lugar vale 1 dividido por 60 más el lugar. Abajo, la lista fusionada: <code>MAN-TEC-044#1</code> suma las dos contribuciones y queda primero, aunque los vectores lo pusieron cuarto.</figcaption></figure><div class="prose"><p>Dos ideas para dominar la perilla <code>k</code>. Con un <code>k</code> chico (5, por ejemplo), el primer lugar pesa mucho más que el segundo y la fusión se parece a «el mejor de cada lista». Con un <code>k</code> grande (100), los lugares casi pesan igual y lo que importa es en cuántas listas aparece el fragmento. El laboratorio lo muestra moviendo el deslizador. Lo recomendable es dejar <code>k = 60</code> y cambiarlo solo si el conjunto dorado lo pide, y recordar que es una regla simple: no sabe cuál de las dos listas es más confiable para esta pregunta. Si tu motor permite <b>pesos</b> por lista, antes de tocarlos, mide.</p><p>RRF no arregla todo, y el laboratorio lo muestra. En la pregunta con otras palabras («devolver la plata»), BM25 no trae el fragmento correcto, los vectores lo ponen primero y la fusión lo deja <b>sexto</b>: un fragmento que solo una lista respalda queda detrás de los que respaldan las dos. Para esa clase de casos está el reordenador, que se verá enseguida.</p><p>RRF está en las herramientas que probablemente ya tengas, como ejemplos públicos a diciembre de 2026: la <a href="https://www.elastic.co/docs/reference/elasticsearch/rest-apis/reciprocal-rank-fusion" target="_blank" rel="noopener">documentación de Elasticsearch</a> lo describe con la misma fórmula y una constante por defecto de 60; la <a href="https://qdrant.tech/documentation/concepts/hybrid-queries/" target="_blank" rel="noopener">consulta híbrida de Qdrant</a> combina búsquedas densas y dispersas con <code>rrf</code> (y con otra fusión basada en la distribución de los puntajes, <code>dbsf</code>, <i>Distribution-Based Score Fusion</i>), y su <code>k</code> es configurable desde la versión 1.16 pero <b>vale 2 por omisión</b>, no 60: si quieres el valor de los autores de RRF, hay que fijarlo; y el <a href="https://github.com/pgvector/pgvector" target="_blank" rel="noopener">README de pgvector</a> tiene una sección de búsqueda híbrida que sugiere usar la búsqueda de texto completo de Postgres junto con RRF o un codificador cruzado. En el PostgreSQL de la empresa ficticia, la fusión es una consulta. Así se ve su forma (no la ejecutes tal cual: es el esqueleto, con los parámetros como <code>:consulta</code>):</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">WITH lex AS (</span>
+<span class="ln">  SELECT chunk_id, row_number() OVER (ORDER BY ts_rank_cd(tsv, q) DESC) AS lugar</span>
+<span class="ln">  FROM chunks, websearch_to_tsquery('spanish', :consulta) q</span>
+<span class="ln">  WHERE tsv @@ q</span>
+<span class="ln">    AND grupos &amp;&amp; :grupos_del_usuario</span>
+<span class="ln">    AND valid_from &lt;= :fecha AND (valid_to IS NULL OR valid_to &gt;= :fecha)</span>
+<span class="ln">  ORDER BY lugar LIMIT 50),</span>
+<span class="ln">vec AS (</span>
+<span class="ln">  SELECT chunk_id, row_number() OVER (ORDER BY embedding &lt;=&gt; :vector) AS lugar</span>
+<span class="ln">  FROM chunks</span>
+<span class="ln">  WHERE grupos &amp;&amp; :grupos_del_usuario</span>
+<span class="ln">    AND valid_from &lt;= :fecha AND (valid_to IS NULL OR valid_to &gt;= :fecha)</span>
+<span class="ln">  ORDER BY embedding &lt;=&gt; :vector LIMIT 50)</span>
+<span class="ln">SELECT COALESCE(lex.chunk_id, vec.chunk_id) AS chunk_id,</span>
+<span class="ln">       COALESCE(1.0 / (60 + lex.lugar), 0) + COALESCE(1.0 / (60 + vec.lugar), 0) AS rrf</span>
+<span class="ln">FROM lex FULL OUTER JOIN vec ON lex.chunk_id = vec.chunk_id</span>
+<span class="ln">ORDER BY rrf DESC</span>
+<span class="ln">LIMIT 50;</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Fíjate en los filtros de permisos (<code>grupos &amp;&amp; :grupos_del_usuario</code>) y de vigencia (<code>valid_from</code>, <code>valid_to</code>) en <b>las dos</b> búsquedas: van dentro del <code>WHERE</code> de cada una, antes de puntuar (capítulos 8 y 13), y nunca después de fusionar ni de reordenar. Por eso la tabla <code>chunks</code> trae copiados del documento los grupos y las fechas de vigencia: se filtra sin <code>JOIN</code>. (<code>chunks</code> está particionada por clasificación, con un índice HNSW por partición y un índice GIN sobre <code>tsv</code>, como en el ADR 0009 del capítulo 7.)</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Búsqueda híbrida con BM25, vectores de juguete y RRF</h3></div><p>Vas a calcular BM25 con la fórmula, buscar con un «modelo de embeddings» de juguete (un diccionario de conceptos hecho a mano que se comporta como uno real en lo que importa aquí: entiende sinónimos y no distingue un código de otro), fusionar con RRF y probar un reordenador simulado, sobre las seis preguntas del laboratorio. No instalas nada: usa solo la biblioteca estándar de Python. Guarda este programa como <code>hibrida.py</code>:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">"""Busqueda hibrida sobre el minicorpus: BM25 + vectores de juguete + fusion RRF.</span>
+<span class="ln">Todo con la biblioteca estandar (sin instalar nada)."""</span>
+<span class="ln">import math</span>
+<span class="ln">import re</span>
+<span class="ln">import unicodedata</span>
+<span class="ln"></span>
+<span class="ln"># ---------------------------------------------------------------- corpus</span>
+<span class="ln"># (id del fragmento = documento#n, documento, texto). Es el minicorpus del curso; los</span>
+<span class="ln"># textos son sinteticos y algunos son de relleno.</span>
+<span class="ln">CORPUS = [</span>
+<span class="ln">    ("POL-FIN-012#1", "POL-FIN-012 v4", "El centro de atención aprueba reembolsos por cobro duplicado de hasta 100 USD con el motivo registrado. Los reembolsos mayores los aprueba finanzas con el comprobante del cobro."),</span>
+<span class="ln">    ("POL-FIN-012#2", "POL-FIN-012 v4", "Para pequeños comercios, el reembolso se hace como nota de crédito (NC) en la factura siguiente, con el mismo tope."),</span>
+<span class="ln">    ("POL-FIN-020#1", "POL-FIN-020", "Cargos por reconexión. Hogar básico: 5 USD. Hogar plus: 5 USD. Comercio: 12 USD. Plazo de reconexión: 24 h después del pago."),</span>
+<span class="ln">    ("MAN-AT-021#1", "MAN-AT-021", "Guía de atención de reclamos. Ante un reclamo por cobro duplicado, abre un ticket, registra el motivo y explica a la cliente el plazo del reembolso. Ejemplo: la factura FAC-2027-004512 muestra dos cobros del mismo día."),</span>
+<span class="ln">    ("MAN-AT-087#1", "MAN-AT-087", "Casos resueltos de facturación. Un cliente reclamó dos cobros iguales; atención aprobó el reembolso dentro de su tope y cerró el ticket."),</span>
+<span class="ln">    ("MAN-TEC-044#1", "MAN-TEC-044", "E-214: sin sincronía con la red; revisar el cable de entrada y reiniciar el equipo. Si persiste, abrir una orden de trabajo."),</span>
+<span class="ln">    ("MAN-TEC-044#2", "MAN-TEC-044", "E-205: contraseña de la red inalámbrica no válida; restablecer la contraseña desde el panel del equipo."),</span>
+<span class="ln">    ("MAN-TEC-044#3", "MAN-TEC-044", "E-241: temperatura alta del equipo; moverlo a un lugar ventilado y reiniciar."),</span>
+<span class="ln">    ("MAN-TEC-099#1", "MAN-TEC-099", "Procedimiento de cambio de equipo. Apaga el equipo, retira el cable de entrada, instala el nuevo, registra el número de serie y verifica la sincronía con la red."),</span>
+<span class="ln">    ("MAN-TEC-051#1", "MAN-TEC-051", "Hoja de instalación. Verifica la señal de entrada, registra la serie del equipo y pide la firma del cliente."),</span>
+<span class="ln">    ("MAN-AT-030#1", "MAN-AT-030", "Guía del chat. El chat con clientes atiende hasta las 22:00; si el cliente pide hablar con una persona, deriva el ticket al turno siguiente."),</span>
+<span class="ln">    ("MAN-AT-031#1", "MAN-AT-031", "Registro de contactos. Cada contacto se registra en el CRM con el motivo, el canal (teléfono, chat o correo) y el resultado."),</span>
+<span class="ln">    ("MAN-AT-052#1", "MAN-AT-052", "Planes para comercios. El plan Comercio incluye dos líneas y soporte prioritario; la factura se emite a nombre de la razón social."),</span>
+<span class="ln">    ("MAN-TEC-060#1", "MAN-TEC-060", "Instalación en comercios. El técnico coordina el horario de la visita para no interrumpir la atención al público."),</span>
+<span class="ln">    ("MAN-AT-040#1", "MAN-AT-040", "Cómo leer la factura. La factura muestra el cargo mensual, los cargos extra y la fecha de vencimiento; el total a pagar aparece primero."),</span>
+<span class="ln">]</span>
+<span class="ln"></span>
+<span class="ln"># ---------------------------------------------------------------- texto</span>
+<span class="ln">PARADAS = set("a al algo con como cual cuales de del el en es esta este la las le les lo los me mi no o para por que se si sin su sus un una uno unos unas y ya ha hay son ser puedo puede".split())</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def quitar_tildes(s):</span>
+<span class="ln">    return "".join(c for c in unicodedata.normalize("NFD", s) if unicodedata.category(c) != "Mn")</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def tokens(texto):</span>
+<span class="ln">    """minusculas, sin tildes, sin palabras vacias y con un derivador minimo (quita la «s» final)"""</span>
+<span class="ln">    out = []</span>
+<span class="ln">    for t in re.findall(r"[a-z0-9]+(?:-[a-z0-9]+)*", quitar_tildes(texto.lower())):</span>
+<span class="ln">        if t in PARADAS:</span>
+<span class="ln">            continue</span>
+<span class="ln">        if len(t) &gt; 3 and t.endswith("s") and not t[-2].isdigit():</span>
+<span class="ln">            t = t[:-1]</span>
+<span class="ln">        out.append(t)</span>
+<span class="ln">    return out</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln"># ---------------------------------------------------------------- BM25</span>
+<span class="ln">K1, B = 1.2, 0.75</span>
+<span class="ln">DOCS = [tokens(t) for _, _, t in CORPUS]</span>
+<span class="ln">N = len(DOCS)</span>
+<span class="ln">AVGDL = sum(len(d) for d in DOCS) / N</span>
+<span class="ln">DF = {}</span>
+<span class="ln">for d in DOCS:</span>
+<span class="ln">    for t in set(d):</span>
+<span class="ln">        DF[t] = DF.get(t, 0) + 1</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def bm25(consulta):</span>
+<span class="ln">    q = tokens(consulta)</span>
+<span class="ln">    out = []</span>
+<span class="ln">    for d in DOCS:</span>
+<span class="ln">        s = 0.0</span>
+<span class="ln">        for t in set(q):</span>
+<span class="ln">            n = DF.get(t, 0)</span>
+<span class="ln">            if n == 0:</span>
+<span class="ln">                continue</span>
+<span class="ln">            idf = math.log(1 + (N - n + 0.5) / (n + 0.5))</span>
+<span class="ln">            tf = d.count(t)</span>
+<span class="ln">            s += idf * tf * (K1 + 1) / (tf + K1 * (1 - B + B * len(d) / AVGDL))</span>
+<span class="ln">        out.append(s)</span>
+<span class="ln">    return out</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln"># ---------------------------------------------------------------- «embedding» de juguete</span>
+<span class="ln"># Cada palabra apunta a uno o dos conceptos. No es un modelo real: es un diccionario</span>
+<span class="ln"># a mano que se comporta como uno en lo que importa para este capítulo (entiende</span>
+<span class="ln"># sinónimos y no distingue un código de otro).</span>
+<span class="ln">CONCEPTOS = ["reembolso", "cobro", "duplicado", "monto", "aprobar", "comercio", "nota_credito",</span>
+<span class="ln">             "reconexion", "precio", "equipo", "error", "red", "cable", "orden_trabajo",</span>
+<span class="ln">             "factura", "cliente", "codigo", "plazo"]</span>
+<span class="ln">LEXICO = {</span>
+<span class="ln">    "reembolso": ["reembolso"], "devolver": ["reembolso"], "devuelvo": ["reembolso"], "devolucion": ["reembolso"],</span>
+<span class="ln">    "plata": ["reembolso", "monto"], "dinero": ["reembolso", "monto"],</span>
+<span class="ln">    "cobro": ["cobro"], "cobraron": ["cobro"], "cobrar": ["cobro"], "pago": ["cobro"], "cargo": ["cobro", "precio"],</span>
+<span class="ln">    "duplicado": ["duplicado"], "doble": ["duplicado"], "dos": ["duplicado"], "veces": ["duplicado"], "iguale": ["duplicado"],</span>
+<span class="ln">    "monto": ["monto"], "usd": ["monto"], "hasta": ["monto"], "tope": ["monto"], "mayore": ["monto"],</span>
+<span class="ln">    "aprueba": ["aprobar"], "aprobar": ["aprobar"], "aprobo": ["aprobar"], "autorizacion": ["aprobar"], "finanzas": ["aprobar", "monto"],</span>
+<span class="ln">    "comercio": ["comercio"], "negocio": ["comercio"], "tienda": ["comercio"],</span>
+<span class="ln">    "nota": ["nota_credito"], "credito": ["nota_credito"],</span>
+<span class="ln">    "reconexion": ["reconexion"], "reconectar": ["reconexion"], "reconecto": ["reconexion"], "restablecer": ["reconexion"],</span>
+<span class="ln">    "cuesta": ["precio"], "costo": ["precio"], "precio": ["precio"], "cuanto": ["precio"], "tarifa": ["precio"], "basico": ["precio"], "plus": ["precio"],</span>
+<span class="ln">    "equipo": ["equipo"], "router": ["equipo"], "modem": ["equipo"],</span>
+<span class="ln">    "error": ["error"], "falla": ["error"], "significa": ["error"], "codigo": ["error", "codigo"],</span>
+<span class="ln">    "sincronia": ["red"], "red": ["red"], "senal": ["red"], "conexion": ["red"], "internet": ["red"], "conecta": ["red"],</span>
+<span class="ln">    "cable": ["cable"], "entrada": ["cable"],</span>
+<span class="ln">    "orden": ["orden_trabajo"], "trabajo": ["orden_trabajo"], "tecnico": ["orden_trabajo"], "instalacion": ["orden_trabajo"], "instala": ["orden_trabajo"],</span>
+<span class="ln">    "factura": ["factura"], "facturacion": ["factura"], "vencimiento": ["factura"],</span>
+<span class="ln">    "cliente": ["cliente"], "reclamo": ["cliente"], "ticket": ["cliente"], "contacto": ["cliente"], "caso": ["cliente"], "cliente": ["cliente"],</span>
+<span class="ln">    "plazo": ["plazo"], "horas": ["plazo"], "h": ["plazo"], "dia": ["plazo"],</span>
+<span class="ln">}</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def es_codigo(t):</span>
+<span class="ln">    return bool(re.fullmatch(r"[a-z]{1,4}-[a-z0-9-]*\d[a-z0-9-]*", t)) or t == "nc"</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def vector(texto):</span>
+<span class="ln">    v = [0.0] * len(CONCEPTOS)</span>
+<span class="ln">    for t in tokens(texto):</span>
+<span class="ln">        if es_codigo(t):</span>
+<span class="ln">            v[CONCEPTOS.index("codigo")] += 1</span>
+<span class="ln">        for c in LEXICO.get(t, []):</span>
+<span class="ln">            v[CONCEPTOS.index(c)] += 1</span>
+<span class="ln">    n = math.sqrt(sum(x * x for x in v))</span>
+<span class="ln">    return [x / n for x in v] if n else v</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">VECS = [vector(t) for _, _, t in CORPUS]</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def coseno(a, b):</span>
+<span class="ln">    return sum(x * y for x, y in zip(a, b))</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def vectorial(consulta):</span>
+<span class="ln">    q = vector(consulta)</span>
+<span class="ln">    return [coseno(q, v) for v in VECS]</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln"># ---------------------------------------------------------------- fusión</span>
+<span class="ln">def orden(puntajes):</span>
+<span class="ln">    """índices de mayor a menor puntaje (los de puntaje 0 no entran a la lista)"""</span>
+<span class="ln">    idx = [i for i, s in enumerate(puntajes) if s &gt; 0]</span>
+<span class="ln">    return sorted(idx, key=lambda i: (-puntajes[i], i))</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def rrf(listas, k=60):</span>
+<span class="ln">    s = [0.0] * N</span>
+<span class="ln">    for lista in listas:</span>
+<span class="ln">        for r, i in enumerate(lista, start=1):</span>
+<span class="ln">            s[i] += 1 / (k + r)</span>
+<span class="ln">    return s</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln"># ---------------------------------------------------------------- reordenador de juguete</span>
+<span class="ln">def reordenador(consulta, i):</span>
+<span class="ln">    """Simula un codificador cruzado: lee la pregunta y el fragmento JUNTOS.</span>
+<span class="ln">    Premia cubrir las palabras y los conceptos de la pregunta, y castiga un código distinto."""</span>
+<span class="ln">    q, d = set(tokens(consulta)), set(DOCS[i])</span>
+<span class="ln">    if not q:</span>
+<span class="ln">        return 0.0</span>
+<span class="ln">    palabras = len(q &amp; d) / len(q)</span>
+<span class="ln">    cq = {c for t in q for c in LEXICO.get(t, [])}</span>
+<span class="ln">    cd = {c for t in d for c in LEXICO.get(t, [])}</span>
+<span class="ln">    conceptos = len(cq &amp; cd) / len(cq) if cq else 0.0</span>
+<span class="ln">    codq = {t for t in q if es_codigo(t)}</span>
+<span class="ln">    codd = {t for t in d if es_codigo(t)}</span>
+<span class="ln">    exacto = 1.0 if codq and codq &lt;= codd else 0.0</span>
+<span class="ln">    ajeno = -0.4 if codq and not codq &lt;= codd and codd else 0.0</span>
+<span class="ln">    return 0.4 * palabras + 0.4 * conceptos + 0.3 * exacto + ajeno</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def reordenar(consulta, candidatos):</span>
+<span class="ln">    return sorted(candidatos, key=lambda i: (-reordenador(consulta, i), i))</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def rango(lista, i):</span>
+<span class="ln">    return lista.index(i) + 1 if i in lista else None</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">PREGUNTAS = [</span>
+<span class="ln">    ("Q-014", "¿Qué significa el error E-214?", "MAN-TEC-044#1"),</span>
+<span class="ln">    ("Q-001", "¿Hasta qué monto puedo aprobar un reembolso por cobro duplicado sin pedirle autorización a finanzas?", "POL-FIN-012#1"),</span>
+<span class="ln">    ("concepto", "¿Cómo le devuelvo la plata a un cliente al que le cobraron dos veces?", "POL-FIN-012#1"),</span>
+<span class="ln">    ("Q-027", "¿Cuánto cuesta reconectar a un comercio?", "POL-FIN-020#1"),</span>
+<span class="ln">    ("sigla", "¿Qué es una NC?", "POL-FIN-012#2"),</span>
+<span class="ln">    ("factura", "¿Qué pasó con la factura FAC-2027-004512?", "MAN-AT-021#1"),</span>
+<span class="ln">]</span>
+<span class="ln"></span>
+<span class="ln">if __name__ == "__main__":</span>
+<span class="ln">    print(f"{N} fragmentos, longitud media {AVGDL:.1f} palabras\n")</span>
+<span class="ln">    print(f"{'pregunta':9} {'correcto':14} {'BM25':&gt;5} {'vector':&gt;7} {'RRF':&gt;5} {'reordenado':&gt;11}")</span>
+<span class="ln">    suma = {"bm25": 0, "vec": 0, "rrf": 0, "reord": 0}</span>
+<span class="ln">    top3 = {"bm25": 0, "vec": 0, "rrf": 0, "reord": 0}</span>
+<span class="ln">    for nombre, texto, bueno in PREGUNTAS:</span>
+<span class="ln">        ib = CORPUS.index(next(c for c in CORPUS if c[0] == bueno))</span>
+<span class="ln">        lb = orden(bm25(texto))</span>
+<span class="ln">        lv = orden(vectorial(texto))</span>
+<span class="ln">        lf = orden(rrf([lb, lv]))</span>
+<span class="ln">        rb, rv, rf = rango(lb, ib), rango(lv, ib), rango(lf, ib)</span>
+<span class="ln">        lr = reordenar(texto, lf[:8])      # candidatos: los 8 primeros de la fusión</span>
+<span class="ln">        rr = rango(lr, ib)</span>
+<span class="ln">        print(f"{nombre:9} {bueno:14} {str(rb):&gt;5} {str(rv):&gt;7} {str(rf):&gt;5} {str(rr):&gt;11}")</span>
+<span class="ln">        for m, r in (("bm25", rb), ("vec", rv), ("rrf", rf), ("reord", rr)):</span>
+<span class="ln">            suma[m] += 1 / r if r else 0</span>
+<span class="ln">            top3[m] += 1 if r and r &lt;= 3 else 0</span>
+<span class="ln">    print("\nSobre las 6 preguntas (MRR = rango recíproco medio):")</span>
+<span class="ln">    for m, v in suma.items():</span>
+<span class="ln">        print(f"  {m:5} MRR {v / len(PREGUNTAS):.2f}   correcto entre los 3 primeros: {top3[m]} de {len(PREGUNTAS)}".replace(".", ","))</span>
+<span class="ln">    print("\nLas tres listas para Q-014 (primeros 4):")</span>
+<span class="ln">    q = PREGUNTAS[0][1]</span>
+<span class="ln">    lb, lv = orden(bm25(q)), orden(vectorial(q))</span>
+<span class="ln">    for nombre, lista in (("BM25", lb), ("vector", lv), ("RRF", orden(rrf([lb, lv])))):</span>
+<span class="ln">        print(f"  {nombre:7}", [CORPUS[i][0] for i in lista[:4]])</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 205 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><div class="cmd-l"><code>python hibrida.py</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>python3 hibrida.py</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Mira la tabla: en qué lugar queda el fragmento correcto con BM25, con vectores, con la fusión y con el reordenador simulado.</span></li><li><span>Cambia el <code>k=60</code> de la definición <code>def rrf(listas, k=60)</code> (la llamada <code>rrf([lb, lv])</code> usa ese valor) a <code>k=5</code> y a <code>k=100</code>, y vuelve a correr.</span></li><li><span>Agrega una pregunta propia a <code>PREGUNTAS</code> con el fragmento que esperas.</span></li></ol><p><b>Qué observar:</b> (los ids son <code>documento#n</code>: el fragmento n de ese documento en el minicorpus.) Q-014 (el error E-214) queda en el lugar 1 con BM25, en el 4 con vectores (los tres códigos se ven casi iguales) y en el 1 con RRF. «Devolver la plata» no aparece en BM25 (ninguna palabra coincide), queda en el lugar 1 con vectores y en el 6 con RRF (el reordenador simulado lo sube al 3). La sigla NC queda en el 1 con BM25 y en el 3 con vectores. Ningún método gana en todo: sobre las 6 preguntas, el correcto queda entre los 3 primeros en 4 con BM25, 4 con vectores, 5 con RRF y 6 con el reordenador, y el MRR (<i>Mean Reciprocal Rank</i>, rango recíproco medio) es 0,71, 0,62, 0,67 y 0,89. RRF no mejora el MRR de BM25 en esta muestra tan chica, pero deja menos preguntas fuera del top 3: es la ventaja de no depender de un solo método. Con <code>k=5</code> solo cambia la pregunta de la factura (el correcto pasa del lugar 3 al 2) y el MRR de RRF sube a 0,69; con <code>k=100</code> no cambia ninguno de los lugares (el MRR sigue en 0,67): en este minicorpus la perilla casi no importa, que es lo que cabe esperar de una constante «casi óptima sin ser crítica». Son 6 preguntas y 15 fragmentos: sirven para ver el mecanismo, no para decidir nada. Lo que decide es el conjunto dorado (capítulo 3).</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>La fusión dentro de SQL con SQLite FTS5</h3></div><p>SQLite (que ya viene con Python) trae búsqueda de texto completo con <code>bm25()</code>. Vas a hacer la fusión como en el esqueleto de PostgreSQL de arriba: una consulta con una tabla para cada lista y <code>FULL OUTER JOIN</code> (SQLite 3.39 o posterior; el Python reciente la trae). Necesita <code>hibrida.py</code> en la misma carpeta, de la práctica anterior. Guarda este programa como <code>fts5_rrf.py</code>:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">"""RRF dentro de SQL: BM25 de SQLite FTS5 + vectores de juguete, fusionados con una consulta.</span>
+<span class="ln">Necesita hibrida.py en la misma carpeta (usa su minicorpus y sus vectores)."""</span>
+<span class="ln">import sqlite3</span>
+<span class="ln">from hibrida import CORPUS, vectorial, orden</span>
+<span class="ln"></span>
+<span class="ln">db = sqlite3.connect(":memory:")</span>
+<span class="ln">db.execute("CREATE VIRTUAL TABLE frag USING fts5(id UNINDEXED, texto, tokenize='unicode61 remove_diacritics 2')")</span>
+<span class="ln">db.executemany("INSERT INTO frag VALUES (?, ?)", [(i, t) for i, _, t in CORPUS])</span>
+<span class="ln"></span>
+<span class="ln">PREGUNTAS = {</span>
+<span class="ln">    "Q-014": ('"E-214"', "¿Qué significa el error E-214?"),            # frase: «e» seguido de «214»</span>
+<span class="ln">    "sigla": ("nc", "¿Qué es una NC?"),</span>
+<span class="ln">}</span>
+<span class="ln">K = 60</span>
+<span class="ln">for nombre, (match, texto) in PREGUNTAS.items():</span>
+<span class="ln">    # lista vectorial: los lugares de los fragmentos según los vectores de juguete</span>
+<span class="ln">    db.execute("DROP TABLE IF EXISTS vec")</span>
+<span class="ln">    db.execute("CREATE TEMP TABLE vec (id TEXT, lugar INTEGER)")</span>
+<span class="ln">    db.executemany("INSERT INTO vec VALUES (?, ?)",</span>
+<span class="ln">                   [(CORPUS[i][0], r) for r, i in enumerate(orden(vectorial(texto)), start=1)])</span>
+<span class="ln">    filas = db.execute(f"""</span>
+<span class="ln">        WITH lex AS (</span>
+<span class="ln">            SELECT id, row_number() OVER (ORDER BY bm25(frag)) AS lugar</span>
+<span class="ln">            FROM frag WHERE frag MATCH ?</span>
+<span class="ln">        )</span>
+<span class="ln">        SELECT COALESCE(lex.id, vec.id) AS id,</span>
+<span class="ln">               lex.lugar, vec.lugar,</span>
+<span class="ln">               COALESCE(1.0 / ({K} + lex.lugar), 0) + COALESCE(1.0 / ({K} + vec.lugar), 0) AS rrf</span>
+<span class="ln">        FROM lex FULL OUTER JOIN vec ON lex.id = vec.id</span>
+<span class="ln">        ORDER BY rrf DESC LIMIT 4""", (match,)).fetchall()</span>
+<span class="ln">    print(f"== {nombre}: {texto}   (MATCH {match})")</span>
+<span class="ln">    print(f"   {'id':14} lugar BM25  lugar vector   RRF")</span>
+<span class="ln">    for i, a, b, s in filas:</span>
+<span class="ln">        print(f"   {i:14} {str(a):&gt;10} {str(b):&gt;13}   {s:.5f}")</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 34 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><div class="cmd-l"><code>python fts5_rrf.py</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>python3 fts5_rrf.py</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Mira los lugares de cada fragmento en cada lista y su puntaje RRF.</span></li><li><span>Cambia <code>MATCH</code> de Q-014 a <code>e-214</code> sin comillas y vuelve a correr.</span></li><li><span>Cambia <code>K = 60</code> a <code>K = 1</code>.</span></li></ol><p><b>Qué observar:</b> para Q-014, <code>MAN-TEC-044#1</code> queda primero con 0,03202 (lugar 1 en BM25 y 4 en vectores) y detrás vienen <code>MAN-TEC-044#3</code>, <code>MAN-TEC-044#2</code> y <code>POL-FIN-012#2</code>, que solo los vectores respaldan (0,01639, 0,01613 y 0,01587). Para la sigla <code>nc</code>, <code>POL-FIN-012#2</code> queda primero con 0,03227. El tokenizador <code>unicode61</code> de FTS5 parte <code>E-214</code> en «e» y «214»: por eso se busca la frase entre comillas (<code>"E-214"</code>); sin comillas, SQLite interpreta el guion como un operador y falla con <code>no such column: 214</code>. Con <code>K = 1</code>, los primeros lugares pesan muchísimo más que los siguientes. Es el mismo cálculo que la práctica anterior, pero con el BM25 de SQLite, que no es idéntico al de <code>hibrida.py</code> (su IDF es otra fórmula y no usa derivación), por eso los lugares de BM25 pueden diferir en otras preguntas.</p></div></section>
+<section><h2>Reordenadores (<i>rerankers</i>): recuperar 50, quedarse con 5</h2><div class="prose"><p>La búsqueda híbrida trae candidatos; no los ordena con cuidado, porque está hecha para mirar 52.000 fragmentos en 60 milisegundos. Esa velocidad viene de una decisión: la pregunta y cada fragmento se codifican <b>por separado</b>, y compararlos es una cuenta barata. Un <b>reordenador</b> (<i>reranker</i>) cambia la decisión: recibe la pregunta y un fragmento <b>juntos</b> y devuelve un puntaje de pertinencia. El modelo que hace eso se llama <b>codificador cruzado</b> (<i>cross-encoder</i>), y lee cada par palabra por palabra: puede ver que la pregunta dice E-214 y el fragmento dice E-205, o que «hasta 100 USD» responde «¿hasta qué monto?». Esa lectura conjunta es más cara y mejor, y no se puede indexar de antemano, porque depende de la pregunta (la <a href="https://www.sbert.net/examples/cross_encoder/applications/README.html" target="_blank" rel="noopener">documentación de Sentence Transformers</a> lo explica con la misma comparación entre <i>bi-encoder</i> y <i>cross-encoder</i>).</p><p>Por eso se usan en cascada: la búsqueda barata <b>recupera de más</b> (50 candidatos, con los dos métodos y la fusión) y el reordenador caro <b>elige</b> (los 5 que llegan al modelo). Es la v3 del curso, medida en las mismas 100 preguntas:</p><div class="tbl"><table><thead><tr><th>Versión</th><th>Qué cambió</th><th>Exhaustividad@5</th><th>MRR</th><th>Fidelidad</th></tr></thead><tbody><tr><td>v1</td><td>Extracción con estructura y partición por encabezados</td><td>0,66</td><td>0,55</td><td>0,78</td></tr><tr><td>v2</td><td>Búsqueda híbrida con RRF (k = 60)</td><td>0,74</td><td>0,61</td><td>0,80</td></tr><tr><td>v3</td><td>Reordenador: recuperar 50, entregar 5</td><td>0,83</td><td>0,71</td><td>0,86</td></tr></tbody></table></div><p>La <b>exhaustividad@5</b> es la que se definió al comienzo del capítulo; el <b>MRR</b> (<i>Mean Reciprocal Rank</i>), el promedio de 1 sobre el lugar del correcto; <b>fidelidad</b> (<i>faithfulness</i>), qué parte de la respuesta respalda lo recuperado (capítulo 3). La híbrida suma 8 puntos de exhaustividad y el reordenador, 9 más; y como el modelo recibe fragmentos mejores, la fidelidad sube de 0,78 a 0,86 sin tocar la generación. Son los datos sintéticos del curso, no una promesa para tu corpus: el orden de magnitud depende de tus documentos, y por eso la regla del capítulo 3 manda medir.</p></div><figure class="fig fig-flujo" id="09-diagrama-4"><div class="lienzo"><svg viewBox="0 0 380 500" role="img" aria-label="Recuperar 50, quedarse con 5. La pregunta pasa por el embedding (30 ms) y la búsqueda híbrida (60 ms), que trae 50 candidatos; el reordenador, un codificador cruzado, lee la pregunta junto con cada candidato y puntúa los 50 en unos 250 ms; los 5 mejores pasan a la generación, que tarda 1.800 ms. Total típico: 2.140 ms. Abajo, la diferencia: el modelo de embeddings codifica pregunta y fragmento por separado; el codificador cruzado los lee juntos.">
+<defs><marker id="c9d4-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="14" y="22" class="t t-xs t-b t-m" text-anchor="start">RECUPERAR 50, ENTREGAR 5</text>
+<rect x="14" y="36" width="352" height="40" rx="8" class="caja"/>
+<text x="190.0" y="60.0" class="t t-b " text-anchor="middle">Pregunta + embedding: 30 ms</text>
+<path d="M190 76L190 92" class="ln" style="stroke-width:1.6" marker-end="url(#c9d4-m)"/>
+<rect x="14" y="92" width="352" height="56" rx="8" class="c-red"/>
+<text x="190.0" y="116.5" class="t t-b k-red" text-anchor="middle">Búsqueda híbrida: 60 ms</text>
+<text x="190.0" y="131.5" class="t t-s" text-anchor="middle">palabras + vectores + RRF → 50 candidatos</text>
+<path d="M190 148L190 164" class="ln" style="stroke-width:1.6" marker-end="url(#c9d4-m)"/>
+<rect x="14" y="164" width="352" height="56" rx="8" class="c-apl"/>
+<text x="190.0" y="188.5" class="t t-b k-apl" text-anchor="middle">Reordenador: 250 ms</text>
+<text x="190.0" y="203.5" class="t t-s" text-anchor="middle">lee pregunta y candidato juntos (50 pares)</text>
+<path d="M190 220L190 236" class="ln" style="stroke-width:1.6" marker-end="url(#c9d4-m)"/>
+<rect x="14" y="236" width="352" height="48" rx="8" class="c-enl"/>
+<text x="190.0" y="256.5" class="t t-b k-enl" text-anchor="middle">5 fragmentos al modelo</text>
+<text x="190.0" y="271.5" class="t t-s" text-anchor="middle">exhaustividad 0,83 (antes 0,74)</text>
+<path d="M190 284L190 300" class="ln" style="stroke-width:1.6" marker-end="url(#c9d4-m)"/>
+<rect x="14" y="300" width="352" height="36" rx="8" class="caja"/>
+<text x="190.0" y="322.0" class="t t-s" text-anchor="middle">Generación: 1.800 ms</text>
+<text x="190" y="362" class="t t-b" text-anchor="middle">Total típico: 30 + 60 + 250 + 1.800 = 2.140 ms</text>
+<rect x="14" y="380" width="352" height="108" rx="8" class="caja"/>
+<text x="26" y="402" class="t t-s" text-anchor="start">Embeddings: pregunta y fragmento por separado; se</text>
+<text x="26" y="417" class="t t-s" text-anchor="start">comparan vectores (barato, se indexa).</text>
+<text x="26" y="438" class="t t-s" text-anchor="start">Codificador cruzado: pregunta y fragmento juntos;</text>
+<text x="26" y="453" class="t t-s" text-anchor="start">devuelve un puntaje (no se puede indexar).</text>
+</svg></div><figcaption><b>Recuperar 50, entregar 5.</b> De arriba abajo: la pregunta se convierte en embedding (30 ms); la búsqueda híbrida trae 50 candidatos (60 ms); el reordenador lee los 50 pares pregunta-fragmento (250 ms); los 5 mejores llegan a la generación (1.800 ms). Total típico: 2.140 ms. Al pie, la diferencia entre el modelo de embeddings, que mira pregunta y fragmento por separado, y el codificador cruzado, que los lee juntos.</figcaption></figure><div class="prose"><p>Tres cuidados al usar un reordenador:</p><ul><li><b>Reordena solo lo permitido.</b> Los 50 candidatos ya pasaron por el filtro de permisos dentro de cada búsqueda; un reordenador que viera fragmentos de otras áreas los estaría leyendo, aunque después los descarte.</li><li><b>El puntaje sirve para ordenar, no siempre para decidir.</b> Algunos reordenadores devuelven puntajes calibrados entre 0 y 1, otros no; un umbral para «no hay nada pertinente» se calibra con el conjunto dorado, y es el insumo de la abstención del capítulo 11.</li><li><b>Cada modelo tiene un máximo de texto por par.</b> Un fragmento más largo se trunca o se parte; la partición del capítulo 5 (hasta 300 palabras) lo respeta.</li></ul></div><div class="lab" id="09-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Reordena: elige cuántos candidatos recuperar y cuántos entregar, y mira cómo cambian la exhaustividad, la latencia y el costo</h3></div><p class="hint">Empieza con N = 50 y K = 5, la v3 del curso. Baja N a 10 y súbelo a 200: mira cuándo deja de subir la exhaustividad y cuánto tiempo cuesta cada decisión (es una simulación calibrada con las cifras del curso, no una medición de un sistema real). Cambia K y pasa del reordenador abierto al de una API con precio hipotético. Apaga el reordenador: ¿cuánto te da realmente? ¿Cuántos puntos de diferencia entre dos configuraciones son ruido con 100 preguntas?</p><style>
+[id="09-lab-2"]{max-width:640px;width:100%}
+[id="09-lab-2"] .rg09l2-svg{width:100%;height:auto;display:block;background:var(--card);border-radius:8px}
+[id="09-lab-2"] .rg09l2-svg text{font-family:var(--f-display)}
+[id="09-lab-2"] .rg09l2-chk{display:flex;gap:8px;align-items:center;font:500 .88rem var(--f-display)}
+</style>
+<div class="ctls">
+  <label class="ctl">Candidatos que se recuperan (N) <output class="rg09l2-no">50</output><input type="range" class="rg09l2-n" min="0" max="6" step="1" value="4" aria-label="Candidatos que se recuperan"></label>
+  <label class="ctl">Fragmentos que se entregan al modelo (K) <output class="rg09l2-ko">5</output><input type="range" class="rg09l2-k" min="0" max="4" step="1" value="2" aria-label="Fragmentos que se entregan"></label>
+</div>
+<div class="opciones">
+  <label>Reordenador
+    <select class="rg09l2-r">
+      <option value="no">Sin reordenador (se entregan los K primeros de la búsqueda)</option>
+      <option value="casa" selected>Abierto, en la infraestructura de la empresa</option>
+      <option value="api">Por API, a un precio hipotético de 2 USD por 1.000 búsquedas</option>
+    </select></label>
+</div>
+<svg class="rg09l2-svg" viewBox="0 0 360 250" role="img" aria-label="Barras de exhaustividad, tiempo de una consulta dividido por etapas y costo por consulta, según los candidatos y los fragmentos elegidos"></svg>
+<div class="readout texto" aria-live="polite"><span class="rg09l2-out"></span></div>
+<p class="hint">Simulación didáctica, no una medición. Las exhaustividades salen de <code>reordenar.py</code> (100 preguntas sintéticas calibradas con las del curso: 0,74 sin reordenar y 0,83 con N = 50 y K = 5); con 100 preguntas, una diferencia de 2 a 4 puntos es ruido. Los tiempos son los típicos del curso (30 ms el embedding, 60 ms la búsqueda, 250 ms por cada 50 candidatos, 1.800 ms la generación) y se supone que cada fragmento de más suma 20 ms a la generación.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>El reordenador en cifras: recuperar N, entregar K</h3></div><p>Esta práctica simula, con una semilla fija, 100 preguntas: dónde queda el fragmento correcto en la lista de la búsqueda híbrida (74 de 100 entre los 5 primeros, como en la v2) y cómo lo puntúa un reordenador que acierta con ruido. Calibramos una sola perilla para que N = 50 y K = 5 dé 0,83, el valor del curso; el resto es la consecuencia. Necesita NumPy. Crea un entorno virtual:</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><div class="cmd-l"><code>python -m venv .venv</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>.venv\Scripts\activate</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>pip install numpy</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>python3 -m venv .venv</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>source .venv/bin/activate</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>pip install numpy</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Guarda este programa como <code>reordenar.py</code>:</span></li></ol><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">"""Simula recuperar N candidatos y entregar K: exhaustividad (recall@K) con y sin reordenador.</span>
+<span class="ln">No hay modelos: 100 preguntas sintéticas, un reordenador que acierta con ruido y una semilla fija."""</span>
+<span class="ln">import numpy as np</span>
+<span class="ln"></span>
+<span class="ln"># 1) La búsqueda híbrida (v2): en qué lugar de la lista queda el fragmento correcto.</span>
+<span class="ln">#    Supuesto calibrado con el curso: 74 de 100 entre los 5 primeros (recall@5 = 0,74).</span>
+<span class="ln">GRUPOS = [  # (primer lugar, último lugar, cuántas preguntas)</span>
+<span class="ln">    (1, 1, 49), (2, 2, 12), (3, 3, 7), (4, 4, 4), (5, 5, 2),       # 74 en los 5 primeros</span>
+<span class="ln">    (6, 10, 10), (11, 20, 7), (21, 50, 5), (51, 100, 2), (101, 400, 2),</span>
+<span class="ln">]</span>
+<span class="ln">rng = np.random.default_rng(2027)</span>
+<span class="ln">lugar = []</span>
+<span class="ln">for a, b, n in GRUPOS:</span>
+<span class="ln">    lugar += list(rng.integers(a, b + 1, size=n))</span>
+<span class="ln">lugar = np.array(lugar)</span>
+<span class="ln"></span>
+<span class="ln"># 2) El reordenador: puntúa el fragmento correcto con media D y a cada distractor con una media</span>
+<span class="ln">#    que baja con su lugar en la lista (desviación 1). Más candidatos = más distractores que pueden colarse.</span>
+<span class="ln">D = 2.30  # calibrado para que N = 50, K = 5 dé 0,83</span>
+<span class="ln">medias = 1.0 - 1.0 * np.log10(np.arange(1, 400) + 1)   # cuanto más abajo, menos se parece a la pregunta</span>
+<span class="ln">dist = rng.normal(0, 1, size=(100, 399)) + medias   # los mismos distractores para todo N</span>
+<span class="ln">bueno = rng.normal(D, 1, size=100)</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def recall(N, K):</span>
+<span class="ln">    """fracción de preguntas cuyo fragmento correcto queda entre los K entregados"""</span>
+<span class="ln">    if K &gt;= N:                              # sin reordenar: vale el orden de la búsqueda</span>
+<span class="ln">        return float(np.mean(lugar &lt;= K))</span>
+<span class="ln">    dentro = lugar &lt;= N                     # ¿entró entre los N candidatos?</span>
+<span class="ln">    puesto = 1 + (dist[:, : N - 1] &gt; bueno[:, None]).sum(axis=1)   # lugar tras reordenar</span>
+<span class="ln">    return float(np.mean(dentro &amp; (puesto &lt;= K)))</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">if __name__ == "__main__":</span>
+<span class="ln">    print("recall@5 sin reordenar (v2):", f"{recall(5, 5):.2f}".replace(".", ","))</span>
+<span class="ln">    print("recall@5 con N = 50 (v3)   :", f"{recall(50, 5):.2f}".replace(".", ","))</span>
+<span class="ln">    print()</span>
+<span class="ln">    Ns, Ks = [5, 10, 20, 30, 50, 100, 200], [1, 3, 5, 10, 20]</span>
+<span class="ln">    print("recall@K tras reordenar (filas: candidatos N; columnas: entregados K)")</span>
+<span class="ln">    print("   N   " + "".join(f"K={k:&lt;5}" for k in Ks))</span>
+<span class="ln">    for N in Ns:</span>
+<span class="ln">        fila = [f"{recall(N, K):.2f}".replace(".", ",") if K &lt;= N else "  -  " for K in Ks]</span>
+<span class="ln">        print(f"{N:4}   " + "  ".join(f"{x:&gt;4}" for x in fila))</span>
+<span class="ln">    print("\nsin reordenar (entregar los K primeros de la búsqueda):")</span>
+<span class="ln">    print("   " + "  ".join(f"K={k}: " + f"{recall(k, k):.2f}".replace(".", ",") for k in [1, 3, 5, 10, 20, 50]))</span>
+<span class="ln">    # costo y tiempo de reordenar N candidatos: 250 ms por cada 50 (el curso)</span>
+<span class="ln">    print()</span>
+<span class="ln">    for N in (20, 50, 200):</span>
+<span class="ln">        print(f"reordenar {N:3} candidatos: {250 * N / 50:.0f} ms")</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 49 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><ol class="steps" start="2" style="counter-reset:st 1"><li><span>Córrelo:</span></li></ol><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><div class="cmd-l"><code>python reordenar.py</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>python3 reordenar.py</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps" start="3" style="counter-reset:st 2"><li><span>Cambia <code>D = 2.30</code> a <code>2.0</code> y a <code>2.6</code>, y vuelve a correr.</span></li></ol><p><b>Qué observar:</b> sin reordenar, los 5 primeros contienen el fragmento correcto en 0,74 de las preguntas; con N = 50 y K = 5, en 0,83. La tabla muestra que, con esta simulación, pasar de N = 10 a N = 50 no cambia casi nada (0,83 en los dos casos; 0,85 y 0,86 con N = 20 y 30) mientras el tiempo de reordenar se quintuplica (50 ms frente a 250 ms): con 100 preguntas, esas diferencias de 2 a 4 puntos son ruido. Lo que sí se ve es que K cuenta: con K = 1 la exhaustividad cae a 0,56 y con K = 10 sube a 0,92, a cambio de más tokens. Y que subir D (un reordenador mejor) mueve más la cifra que subir N. Moraleja: elige N y K con tu conjunto dorado, y si dos configuraciones empatan dentro del ruido, quédate con la más barata.</p></div></section>
+<section><h2>Reordenadores abiertos y por API, y su costo en latencia</h2><div class="prose"><p>Un reordenador es un modelo más que hay que alojar o contratar. Las opciones, como ejemplos del mercado a diciembre de 2026 (la lista completa de opciones de implementación es del <a href="https://aaramirez.github.io/rag-en-produccion/02-opciones-de-implementacion.html" target="_blank" rel="noopener">capítulo 2</a>):</p><div class="tbl"><table><thead><tr><th>Opción</th><th>Ejemplos</th><th>Qué implica</th></tr></thead><tbody><tr><td><b>Abierto, en tu infraestructura</b></td><td><a href="https://huggingface.co/BAAI/bge-reranker-v2-m3" target="_blank" rel="noopener"><code>BAAI/bge-reranker-v2-m3</code></a>, un codificador cruzado multilingüe de licencia Apache-2.0 que devuelve un puntaje de relevancia, y los codificadores cruzados de la biblioteca Sentence Transformers</td><td>El texto no sale de casa; pagas servidores (CPU, el procesador común, o GPU, el procesador gráfico que acelera cálculos en paralelo) y su operación</td></tr><tr><td><b>Por API (<i>Application Programming Interface</i>, interfaz de programación) de una nube o de un proveedor</b></td><td>La operación <code>Rerank</code> de Amazon Bedrock (<a href="https://docs.aws.amazon.com/bedrock/latest/userguide/rerank.html" target="_blank" rel="noopener">documentación</a>) y <a href="https://docs.cohere.com/docs/rerank" target="_blank" rel="noopener">Cohere Rerank</a></td><td>Sin servidores propios; <b>cada fragmento candidato viaja al proveedor</b>: cuenta como texto que sale de casa</td></tr><tr><td><b>Integrado en un servicio administrado</b></td><td>Amazon Bedrock Knowledge Bases permite usar un modelo de reordenamiento al consultar</td><td>Cómodo; revisa dónde corre y qué retiene</td></tr></tbody></table></div><p>En la empresa ficticia la decisión salió de los requisitos excluyentes de Irene Castaño, que el ADR 0008 ya fijó (capítulo 2): lo <code>confidencial</code> solo viaja a los modelos aprobados por la puerta, con contrato sin retención. Los 50 candidatos incluyen fragmentos de <code>kb-politicas-finanzas</code>, y mandarlos a una API de reordenamiento sería sacar ese texto; por eso el reordenador es <b>abierto y corre en la infraestructura de la empresa</b>. Un servicio de una nube puede ser la alternativa documentada, si el contrato cumple los excluyentes.</p><p>El costo de un reordenador se paga en <b>latencia</b> (<i>latency</i>) y en infraestructura, no en tokens del modelo de lenguaje. El curso usa estas cifras típicas para una consulta: 30 ms el embedding de la pregunta, 60 ms la búsqueda híbrida, <b>250 ms reordenar 50 candidatos</b> (unos 5 ms por candidato, lineal), 1.800 ms la generación; en total unos 2.140 ms, dentro del criterio de producción de p95 ≤ 3 s (el <b>p95</b> es el tiempo que el 95 % de las consultas no supera; el capítulo 16 mide el presupuesto completo). Reordenar 200 candidatos costaría un segundo entero y se llevaría casi todo el margen. Para bajar ese tiempo hay cuatro perillas:</p><ol class="steps"><li><span><b>Menos candidatos.</b> Lo que muestra la simulación del laboratorio, calibrada para que N = 50 y K = 5 dé 0,83: pasado cierto N, casi no se gana. En tu corpus, el punto donde deja de ganarse lo marca el conjunto dorado, no esta curva.</span></li><li><span><b>Fragmentos más cortos o truncados</b> para el reordenador (el costo crece con el texto de cada par).</span></li><li><span><b>Lotes en paralelo</b> en una GPU o varios hilos de CPU: reordenar 50 pares es un trabajo en paralelo.</span></li><li><span><b>Reordenar solo cuando hace falta:</b> si la fusión ya dejó una coincidencia exacta con mucha ventaja, el reordenador puede saltarse. Se mide con el conjunto dorado antes de adoptarlo.</span></li></ol><p>El generador y el reordenador no se mezclan: el reordenador <b>ordena</b>, no escribe. Sus puntajes no son probabilidades de que la respuesta sea correcta ni se muestran al usuario.</p></div></section>
+<section><h2>Cuántos fragmentos dar al modelo</h2><div class="prose"><p>El último número de la cascada es <b>K</b>, cuántos fragmentos llegan al modelo, y tiene dos fuerzas que tiran en sentidos contrarios. Más fragmentos suben la exhaustividad (el correcto tiene más oportunidades de estar), cuestan más tokens y pueden meter ruido: ya en 2023, <a href="https://arxiv.org/abs/2307.03172" target="_blank" rel="noopener">Liu y otros</a> mostraron que los modelos usan peor la información que está en el medio de un contexto largo (<i>lost in the middle</i>, el capítulo 11 es el dueño del tema). Menos fragmentos son más baratos y más legibles y se arriesgan a dejar afuera la evidencia.</p></div><figure class="fig fig-comparacion" id="09-diagrama-5"><div class="lienzo"><svg viewBox="0 0 380 360" role="img" aria-label="Cuántos fragmentos dar al modelo, en la simulación del curso sin reordenador: con 1 fragmento la exhaustividad es 0,49; con 3, 0,68; con 5, 0,74; con 10, 0,84; con 20, 0,91 y con 50, 0,96. La entrada al modelo crece de 1.000 a 20.600 tokens (600 de instrucciones y pregunta más 400 por fragmento). Una línea marca el criterio de producción de 0,80.">
+<defs><marker id="c9d5-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="14" y="22" class="t t-xs t-b t-m" text-anchor="start">MÁS FRAGMENTOS: MÁS EXHAUSTIVIDAD Y MÁS TOKENS</text>
+<rect x="20" y="157" width="44" height="93" rx="4" class="c-red"/>
+<text x="42" y="150.9" class="t t-b" text-anchor="middle">0,49</text>
+<text x="42" y="268" class="t t-s t-b" text-anchor="middle">K=1</text>
+<text x="42" y="284" class="t t-s t-m" text-anchor="middle">1.000</text>
+<rect x="78" y="121" width="44" height="129" rx="4" class="c-red"/>
+<text x="100" y="114.79999999999998" class="t t-b" text-anchor="middle">0,68</text>
+<text x="100" y="268" class="t t-s t-b" text-anchor="middle">K=3</text>
+<text x="100" y="284" class="t t-s t-m" text-anchor="middle">1.800</text>
+<rect x="136" y="109" width="44" height="141" rx="4" class="c-enl"/>
+<text x="158" y="103.4" class="t t-b" text-anchor="middle">0,74</text>
+<text x="158" y="268" class="t t-s t-b" text-anchor="middle">K=5</text>
+<text x="158" y="284" class="t t-s t-m" text-anchor="middle">2.600</text>
+<rect x="194" y="90" width="44" height="160" rx="4" class="c-red"/>
+<text x="216" y="84.4" class="t t-b" text-anchor="middle">0,84</text>
+<text x="216" y="268" class="t t-s t-b" text-anchor="middle">K=10</text>
+<text x="216" y="284" class="t t-s t-m" text-anchor="middle">4.600</text>
+<rect x="252" y="77" width="44" height="173" rx="4" class="c-red"/>
+<text x="274" y="71.1" class="t t-b" text-anchor="middle">0,91</text>
+<text x="274" y="268" class="t t-s t-b" text-anchor="middle">K=20</text>
+<text x="274" y="284" class="t t-s t-m" text-anchor="middle">8.600</text>
+<rect x="310" y="68" width="44" height="182" rx="4" class="c-red"/>
+<text x="332" y="61.599999999999994" class="t t-b" text-anchor="middle">0,96</text>
+<text x="332" y="268" class="t t-s t-b" text-anchor="middle">K=50</text>
+<text x="332" y="284" class="t t-s t-m" text-anchor="middle">20.600</text>
+<line x1="14" y1="98" x2="366" y2="98" class="ln ln-d" style="stroke:var(--warm)"/>
+<text x="366" y="92.0" class="t t-s k-warm" text-anchor="end">criterio 0,80</text>
+<text x="190" y="306" class="t t-s t-m" text-anchor="middle">Fila de abajo: tokens de entrada al modelo.</text>
+<text x="190" y="322" class="t t-s t-m" text-anchor="middle">600 de instrucciones y pregunta + 400 por fragmento.</text>
+<text x="190" y="342" class="t t-s t-m" text-anchor="middle">Simulación sin reordenador (reordenar.py).</text>
+</svg></div><figcaption><b>Más fragmentos, más exhaustividad, más tokens.</b> En la simulación del curso sin reordenador, la exhaustividad pasa de 0,49 con 1 fragmento a 0,74 con 5, 0,84 con 10, 0,91 con 20 y 0,96 con 50, mientras la entrada al modelo pasa de 1.000 a 20.600 tokens (600 de instrucciones y pregunta más 400 por fragmento). Una línea marca el criterio de producción de 0,80.</figcaption></figure><div class="prose"><p>Las cuentas de la empresa ficticia: con K = 5 la entrada son 2.600 tokens (5 fragmentos de unos 400 tokens, más instrucciones y pregunta) y, con <code>enterprise-fast</code> (0,20 USD por millón de tokens de entrada y 0,80 de salida) y 300 tokens de salida, la consulta cuesta 0,00076 USD; con K = 10 serían 4.600 tokens de entrada y 0,00116 USD. A 60.000 consultas al mes, la diferencia entre K = 5 y K = 10 es de 24 USD, un costo menor que el de elegir mal. Por eso K no se decide por precio sino por calidad. Tres reglas prácticas:</p><ul><li><b>K chico y bien ordenado le gana a K grande y desordenado.</b> Con un buen reordenador, 5 suele bastar; si las respuestas necesitan varias fuentes (la comparación del capítulo 12), se sube.</li><li><b>Un fragmento ya es una unidad de sentido.</b> Si el correcto queda partido en dos fragmentos, no se arregla subiendo K: se arregla la partición (capítulo 5) o se entrega el padre (<i>parent-child</i>).</li><li><b>Un corte por puntaje puede ser mejor que un K fijo</b>, pero es una decisión de abstención y de armado de contexto, que se calibra en el capítulo 11.</li></ul></div><div class="ml"><b>En la práctica</b><p><b>Q-014, otra vez.</b> El jueves 29 de abril, Rubén Aldana vuelve a correr el conjunto dorado con la v2 (búsqueda híbrida con RRF) y luego con la v3 (recuperar 50, entregar 5). Para Germán, el fragmento de <code>E-214</code> ahora llega primero: BM25 lo trae por la palabra exacta y el reordenador descarta a <code>E-205</code> y <code>E-241</code>, que solo se parecen. Los números del conjunto confirman lo que esperaba: la exhaustividad@5 sube de 0,66 a 0,74 y a 0,83. Rubén no se detiene en la cifra más alta: anota que el reordenador cuesta 250 ms y que la latencia típica queda en unos 2.140 ms, dentro del criterio de producción (p95 de 3 s). Antes de cerrar, Irene Castaño pregunta por una cosa: si el reordenador corre en la infraestructura de la empresa. Corre allí, y no se envía ningún fragmento fuera.</p></div></section>
+<section><h2>La práctica recomendada</h2><div class="prose"><p>La búsqueda híbrida junta lo que los vectores entienden con lo que las palabras encuentran, la fusión por rango recíproco las une sin discutir escalas y el reordenador lee los candidatos junto con la pregunta para quedarse con los pocos que valen. Cada pieza se justifica con el conjunto dorado, y el filtro de permisos va dentro de cada búsqueda, no al final.</p><p>La práctica recomendada: <b>Recupera de más con métodos distintos y deja que el reordenador elija.</b></p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿Por qué una búsqueda vectorial confunde E-214 con E-205?</summary><p>El modelo de embeddings comprime el texto en unas pocas ideas y ve los dos como «un código de error de un equipo»; el dígito que los distingue pesa poco en el vector. Una búsqueda por palabras, en cambio, encuentra el término exacto.</p></details><details><summary>¿Qué tres ideas combina BM25 para puntuar una palabra?</summary><p>La rareza de la palabra en el corpus (IDF), la saturación de su frecuencia en el fragmento (repetirla suma cada vez menos, con k1) y la longitud del fragmento frente al promedio (con b).</p></details><details><summary>¿Por qué RRF usa el lugar en cada lista y no el puntaje?</summary><p>Porque los puntajes de BM25 y de los vectores tienen escalas distintas y sumarlos deja mandar a uno solo. Con el lugar, ambas listas pesan en una escala común, 1/(k + lugar).</p></details><details><summary>Un fragmento está primero en BM25 y cuarto en vectores; otro, primero en vectores y ausente de BM25. Con k = 60, ¿cuál gana y cuánto vale cada uno?</summary><p>El primero: 1/61 + 1/64 = 0,03202, frente a 1/61 = 0,01639 del segundo. Gana el respaldado por las dos listas.</p></details><details><summary>¿Qué diferencia hay entre un modelo de embeddings y un codificador cruzado?</summary><p>El de embeddings codifica pregunta y fragmento por separado y se comparan vectores (barato, se puede indexar). El codificador cruzado lee el par junto y devuelve un puntaje (más preciso, más lento, no se puede indexar).</p></details><details><summary>¿Por qué en la empresa ficticia el reordenador corre en casa y no por una API?</summary><p>Porque los candidatos incluyen texto confidencial de finanzas y los requisitos excluyentes solo permiten que viaje a modelos aprobados por la puerta, con contrato sin retención; un reordenador abierto local no saca texto de casa.</p></details><details><summary>Con 100 preguntas, la configuración A da 0,83 y la B, 0,85. ¿Cuál eliges?</summary><p>No se puede distinguir: 2 puntos con 100 preguntas están dentro del ruido. Elige la más barata o más simple, o amplía el conjunto dorado antes de decidir.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Cómo se parte «E-214» en palabras con el analizador estándar de tu motor de búsqueda y qué consecuencias tiene para la búsqueda exacta?<small>Pista: busca «PostgreSQL ts_debug» o «Elasticsearch analyze API standard tokenizer».</small></li><li>¿Qué es la fusión basada en la distribución de los puntajes (DBSF) de Qdrant y cuándo podría preferirse a RRF?<small>Pista: busca «Qdrant hybrid queries dbsf».</small></li><li>¿Qué es la interacción tardía (<i>late interaction</i>) de ColBERT y por qué se considera un punto medio entre un modelo de embeddings y un codificador cruzado?<small>Pista: busca «ColBERT late interaction retrieval».</small></li><li>¿Qué es una representación dispersa aprendida (como SPLADE) y en qué se parece y en qué se diferencia de BM25?<small>Pista: busca «SPLADE learned sparse retrieval» (el capítulo 6 trata los embeddings densos y dispersos).</small></li><li>¿Cómo se calibra un umbral de puntaje del reordenador para decidir que no hay nada pertinente?<small>Pista: busca «reranker score threshold calibration abstention».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://plg.uwaterloo.ca/~gvcormac/cormacksigir09-rrf.pdf" target="_blank" rel="noopener">Reciprocal Rank Fusion outperforms Condorcet and individual Rank Learning Methods <small>el artículo de Cormack, Clarke y Büttcher (SIGIR 2009) donde se propone RRF con k = 60, en inglés</small></a><a class="vid" href="https://www.staff.city.ac.uk/~sbrp622/papers/foundations_bm25_review.pdf" target="_blank" rel="noopener">The Probabilistic Relevance Framework: BM25 and Beyond <small>Robertson y Zaragoza explican BM25 y su familia, en inglés</small></a><a class="vid" href="https://github.com/pgvector/pgvector" target="_blank" rel="noopener">pgvector <small>la extensión de PostgreSQL, con su sección de búsqueda híbrida, en inglés</small></a><a class="vid" href="https://www.postgresql.org/docs/current/textsearch-controls.html" target="_blank" rel="noopener">PostgreSQL: clasificar los resultados de búsqueda <small><code>ts_rank</code> y <code>ts_rank_cd</code>, en inglés</small></a><a class="vid" href="https://www.sqlite.org/fts5.html" target="_blank" rel="noopener">SQLite FTS5 <small>la búsqueda de texto completo de SQLite y su función <code>bm25()</code>, en inglés</small></a><a class="vid" href="https://www.elastic.co/docs/reference/elasticsearch/rest-apis/reciprocal-rank-fusion" target="_blank" rel="noopener">Elasticsearch: Reciprocal rank fusion <small>RRF en un motor de búsqueda, en inglés</small></a><a class="vid" href="https://qdrant.tech/documentation/concepts/hybrid-queries/" target="_blank" rel="noopener">Qdrant: consultas híbridas <small>fusión de búsquedas densas y dispersas, en inglés</small></a><a class="vid" href="https://www.sbert.net/examples/cross_encoder/applications/README.html" target="_blank" rel="noopener">Sentence Transformers: recuperar y reordenar <small>bi-encoders y cross-encoders, en inglés</small></a><a class="vid" href="https://huggingface.co/BAAI/bge-reranker-v2-m3" target="_blank" rel="noopener">BAAI/bge-reranker-v2-m3 <small>un reordenador abierto multilingüe, en inglés</small></a><a class="vid" href="https://www.anthropic.com/engineering/contextual-retrieval" target="_blank" rel="noopener">Recuperación con contexto <small>el artículo de Anthropic (septiembre de 2024) que combina embeddings, BM25 y reordenamiento, en inglés</small></a><a class="vid" href="https://aaramirez.github.io/rag-en-produccion/05-particion.html" target="_blank" rel="noopener">Capítulo 5 de este curso <small>la partición y la recuperación con contexto</small></a><a class="vid" href="https://aaramirez.github.io/aplicaciones-con-ia/08-rag.html" target="_blank" rel="noopener">Aplicaciones con IA, capítulo 8 <small>el RAG en un recorrido, si necesitas el repaso</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+  const raiz=document.querySelector('[id="09-lab-1"]');
+  const $=s=>raiz.querySelector(s);
+  /* --- motor de búsqueda de juguete (el mismo de hibrida.py) --- */
+const CORPUS=[["POL-FIN-012#1", "POL-FIN-012 v4", "El centro de atención aprueba reembolsos por cobro duplicado de hasta 100 USD con el motivo registrado. Los reembolsos mayores los aprueba finanzas con el comprobante del cobro."], ["POL-FIN-012#2", "POL-FIN-012 v4", "Para pequeños comercios, el reembolso se hace como nota de crédito (NC) en la factura siguiente, con el mismo tope."], ["POL-FIN-020#1", "POL-FIN-020", "Cargos por reconexión. Hogar básico: 5 USD. Hogar plus: 5 USD. Comercio: 12 USD. Plazo de reconexión: 24 h después del pago."], ["MAN-AT-021#1", "MAN-AT-021", "Guía de atención de reclamos. Ante un reclamo por cobro duplicado, abre un ticket, registra el motivo y explica a la cliente el plazo del reembolso. Ejemplo: la factura FAC-2027-004512 muestra dos cobros del mismo día."], ["MAN-AT-087#1", "MAN-AT-087", "Casos resueltos de facturación. Un cliente reclamó dos cobros iguales; atención aprobó el reembolso dentro de su tope y cerró el ticket."], ["MAN-TEC-044#1", "MAN-TEC-044", "E-214: sin sincronía con la red; revisar el cable de entrada y reiniciar el equipo. Si persiste, abrir una orden de trabajo."], ["MAN-TEC-044#2", "MAN-TEC-044", "E-205: contraseña de la red inalámbrica no válida; restablecer la contraseña desde el panel del equipo."], ["MAN-TEC-044#3", "MAN-TEC-044", "E-241: temperatura alta del equipo; moverlo a un lugar ventilado y reiniciar."], ["MAN-TEC-099#1", "MAN-TEC-099", "Procedimiento de cambio de equipo. Apaga el equipo, retira el cable de entrada, instala el nuevo, registra el número de serie y verifica la sincronía con la red."], ["MAN-TEC-051#1", "MAN-TEC-051", "Hoja de instalación. Verifica la señal de entrada, registra la serie del equipo y pide la firma del cliente."], ["MAN-AT-030#1", "MAN-AT-030", "Guía del chat. El chat con clientes atiende hasta las 22:00; si el cliente pide hablar con una persona, deriva el ticket al turno siguiente."], ["MAN-AT-031#1", "MAN-AT-031", "Registro de contactos. Cada contacto se registra en el CRM con el motivo, el canal (teléfono, chat o correo) y el resultado."], ["MAN-AT-052#1", "MAN-AT-052", "Planes para comercios. El plan Comercio incluye dos líneas y soporte prioritario; la factura se emite a nombre de la razón social."], ["MAN-TEC-060#1", "MAN-TEC-060", "Instalación en comercios. El técnico coordina el horario de la visita para no interrumpir la atención al público."], ["MAN-AT-040#1", "MAN-AT-040", "Cómo leer la factura. La factura muestra el cargo mensual, los cargos extra y la fecha de vencimiento; el total a pagar aparece primero."]];
+const CONCEPTOS=["reembolso", "cobro", "duplicado", "monto", "aprobar", "comercio", "nota_credito", "reconexion", "precio", "equipo", "error", "red", "cable", "orden_trabajo", "factura", "cliente", "codigo", "plazo"];
+const LEXICO={"reembolso": ["reembolso"], "devolver": ["reembolso"], "devuelvo": ["reembolso"], "devolucion": ["reembolso"], "plata": ["reembolso", "monto"], "dinero": ["reembolso", "monto"], "cobro": ["cobro"], "cobraron": ["cobro"], "cobrar": ["cobro"], "pago": ["cobro"], "cargo": ["cobro", "precio"], "duplicado": ["duplicado"], "doble": ["duplicado"], "dos": ["duplicado"], "veces": ["duplicado"], "iguale": ["duplicado"], "monto": ["monto"], "usd": ["monto"], "hasta": ["monto"], "tope": ["monto"], "mayore": ["monto"], "aprueba": ["aprobar"], "aprobar": ["aprobar"], "aprobo": ["aprobar"], "autorizacion": ["aprobar"], "finanzas": ["aprobar", "monto"], "comercio": ["comercio"], "negocio": ["comercio"], "tienda": ["comercio"], "nota": ["nota_credito"], "credito": ["nota_credito"], "reconexion": ["reconexion"], "reconectar": ["reconexion"], "reconecto": ["reconexion"], "restablecer": ["reconexion"], "cuesta": ["precio"], "costo": ["precio"], "precio": ["precio"], "cuanto": ["precio"], "tarifa": ["precio"], "basico": ["precio"], "plus": ["precio"], "equipo": ["equipo"], "router": ["equipo"], "modem": ["equipo"], "error": ["error"], "falla": ["error"], "significa": ["error"], "codigo": ["error", "codigo"], "sincronia": ["red"], "red": ["red"], "senal": ["red"], "conexion": ["red"], "internet": ["red"], "conecta": ["red"], "cable": ["cable"], "entrada": ["cable"], "orden": ["orden_trabajo"], "trabajo": ["orden_trabajo"], "tecnico": ["orden_trabajo"], "instalacion": ["orden_trabajo"], "instala": ["orden_trabajo"], "factura": ["factura"], "facturacion": ["factura"], "vencimiento": ["factura"], "cliente": ["cliente"], "reclamo": ["cliente"], "ticket": ["cliente"], "contacto": ["cliente"], "caso": ["cliente"], "plazo": ["plazo"], "horas": ["plazo"], "h": ["plazo"], "dia": ["plazo"]};
+const PARADAS=new Set(["a", "al", "algo", "como", "con", "cual", "cuales", "de", "del", "el", "en", "es", "esta", "este", "ha", "hay", "la", "las", "le", "les", "lo", "los", "me", "mi", "no", "o", "para", "por", "puede", "puedo", "que", "se", "ser", "si", "sin", "son", "su", "sus", "un", "una", "unas", "uno", "unos", "y", "ya"]);
+const quitarTildes=s=>s.normalize('NFD').replace(/[̀-ͯ]/g,'');
+function tokens(txt){
+  const out=[];
+  const m=quitarTildes(txt.toLowerCase()).match(/[a-z0-9]+(?:-[a-z0-9]+)*/g)||[];
+  for(let t of m){
+    if(PARADAS.has(t))continue;
+    if(t.length>3&&t.endsWith('s')&&!/\d/.test(t[t.length-2]))t=t.slice(0,-1);
+    out.push(t);
+  }
+  return out;
+}
+const K1=1.2,B=0.75;
+const DOCS=CORPUS.map(c=>tokens(c[2]));
+const N=DOCS.length;
+const AVGDL=DOCS.reduce((a,d)=>a+d.length,0)/N;
+const DF={};
+DOCS.forEach(d=>{new Set(d).forEach(t=>{DF[t]=(DF[t]||0)+1;});});
+function bm25(q){
+  const qt=[...new Set(tokens(q))];
+  return DOCS.map(d=>{
+    let s=0;
+    for(const t of qt){
+      const n=DF[t]||0; if(!n)continue;
+      const idf=Math.log(1+(N-n+0.5)/(n+0.5));
+      const tf=d.filter(x=>x===t).length;
+      s+=idf*tf*(K1+1)/(tf+K1*(1-B+B*d.length/AVGDL));
+    }
+    return s;});
+}
+const esCodigo=t=>/^[a-z]{1,4}-[a-z0-9-]*\d[a-z0-9-]*$/.test(t)||t==='nc';
+function vector(txt){
+  const v=new Array(CONCEPTOS.length).fill(0);
+  for(const t of tokens(txt)){
+    if(esCodigo(t))v[CONCEPTOS.indexOf('codigo')]+=1;
+    for(const c of (LEXICO[t]||[]))v[CONCEPTOS.indexOf(c)]+=1;
+  }
+  const n=Math.sqrt(v.reduce((a,x)=>a+x*x,0));
+  return n?v.map(x=>x/n):v;
+}
+const VECS=CORPUS.map(c=>vector(c[2]));
+function vectorial(q){const v=vector(q);return VECS.map(w=>w.reduce((a,x,i)=>a+x*v[i],0));}
+function orden(p){
+  const idx=[];p.forEach((s,i)=>{if(s>1e-12)idx.push(i);});
+  return idx.sort((a,b)=>(p[b]-p[a])||(a-b));
+}
+function rrf(listas,k){
+  const s=new Array(N).fill(0);
+  listas.forEach(l=>l.forEach((i,r)=>{s[i]+=1/(k+r+1);}));
+  return s;
+}
+function hibrida(q,k){return orden(rrf([orden(bm25(q)),orden(vectorial(q))],k));}
+/* --- fin del motor --- */
+
+  const PRE=[
+    ['¿Qué significa el error E-214?','MAN-TEC-044#1','Los vectores ven «un código de error» y no distinguen E-214 de E-205 o E-241; BM25 encuentra el código exacto porque es una palabra rarísima en el corpus.'],
+    ['¿Hasta qué monto puedo aprobar un reembolso por cobro duplicado sin pedirle autorización a finanzas?','POL-FIN-012#1','Comparten muchas palabras y el mismo significado: los dos métodos aciertan y la fusión no estorba.'],
+    ['¿Cómo le devuelvo la plata a un cliente al que le cobraron dos veces?','POL-FIN-012#1','Casi ninguna palabra coincide con el fragmento («devolver» y «plata» frente a «reembolso» y «monto»): BM25 no lo encuentra; los vectores sí.'],
+    ['¿Cuánto cuesta reconectar a un comercio?','POL-FIN-020#1','«Reconectar» no coincide con «reconexión» (sin derivación de palabras) y «comercio» aparece en varios fragmentos: BM25 lo deja abajo; los vectores entienden la intención.'],
+    ['¿Qué es una NC?','POL-FIN-012#2','Una sigla: BM25 la encuentra tal cual; el vector de juguete la trata como «un código cualquiera» y sube los códigos de error.'],
+    ['¿Qué pasó con la factura FAC-2027-004512?','MAN-AT-021#1','Un número de factura es la palabra más rara del corpus: BM25 la pone primero; los vectores solo ven «factura» y «código».']];
+  let metodo='r';
+  function f2(x){return x.toFixed(3).replace('.',',');}
+  function lugar(l,i){const p=l.indexOf(i);return p<0?'no aparece':'lugar '+(p+1);}
+  function calcular(q,k){
+    const sb=bm25(q),sv=vectorial(q);
+    const lb=orden(sb),lv=orden(sv);
+    const sr=rrf([lb,lv],k);
+    const ss=sb.map((x,i)=>x+sv[i]);
+    return {sb,sv,sr,ss,lb,lv,lr:orden(sr),ls:orden(ss)};
+  }
+  function pintar(){
+    const k=+$('.rg09l1-k').value;$('.rg09l1-ko').textContent=k;
+    const q=$('.rg09l1-q').value;
+    const sel=+$('.rg09l1-p').value;
+    const bueno=(sel<6&&q===PRE[sel][0])?PRE[sel][1]:null;
+    const gi=bueno?CORPUS.findIndex(c=>c[0]===bueno):-1;
+    raiz.querySelectorAll('.btns button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.m===metodo)));
+    $('.rg09l1-k').disabled=metodo!=='r';
+    const R=calcular(q,k);
+    const L={b:R.lb,v:R.lv,r:R.lr,s:R.ls}[metodo];
+    const S={b:R.sb,v:R.sv,r:R.sr,s:R.ss}[metodo];
+    const top=L.slice(0,6);
+    const max=top.length?S[top[0]]:1;
+    let svg='';
+    const H=Math.max(1,top.length)*38+10;
+    top.forEach((i,r)=>{
+      const y=6+r*38,esB=i===gi;
+      const w=Math.max(4,S[i]/max*200);
+      svg+=`<text x="6" y="${y+16}" style="font-size:12px;font-weight:700;fill:var(--muted)">${r+1}</text>`;
+      svg+=`<rect x="26" y="${y+2}" width="${w}" height="18" rx="4" style="fill:${esB?'var(--good)':'var(--accent-soft)'};stroke:${esB?'var(--good)':'var(--accent)'};stroke-width:1"/>`;
+      svg+=`<text x="32" y="${y+15}" style="font-size:11.5px;font-weight:700;fill:${esB?'var(--card)':'var(--ink)'}">${CORPUS[i][0]}${/ v\d/.test(CORPUS[i][1])?' · v'+CORPUS[i][1].split(' v')[1]:''}</text>`;
+      svg+=`<text x="354" y="${y+15}" text-anchor="end" style="font-size:11.5px;fill:var(--ink)">${f2(S[i])}</text>`;
+      const lb=R.lb.indexOf(i),lv=R.lv.indexOf(i);
+      svg+=`<text x="26" y="${y+33}" style="font-size:10.5px;fill:var(--muted)">palabras: ${lb<0?'—':'lugar '+(lb+1)} · vectores: ${lv<0?'—':'lugar '+(lv+1)}${esB?' · CORRECTO':''}</text>`;
+    });
+    if(!top.length)svg=`<text x="180" y="30" text-anchor="middle" style="font-size:12px;fill:var(--warm)">Ningún fragmento coincide</text>`;
+    const sv=$('.rg09l1-svg');sv.setAttribute('viewBox',`0 0 360 ${H}`);sv.innerHTML=svg;
+    const t=$('.rg09l1-txt');
+    if(top.length){t.innerHTML=`<b>Primero:</b> ${CORPUS[top[0]][2]}`;}else t.textContent='';
+    let h='';
+    if(bueno){
+      h=`Fragmento correcto ${bueno}. Solo palabras: ${lugar(R.lb,gi)}. Solo vectores: ${lugar(R.lv,gi)}. Fusión RRF (k = ${k}): ${lugar(R.lr,gi)}. Suma de puntajes: ${lugar(R.ls,gi)}. ${PRE[sel][2]}`;
+      if(metodo==='s')h+=' La suma cruda mezcla escalas: el puntaje de BM25 puede pasar de 5 y el coseno nunca pasa de 1, así que casi manda BM25 solo.';
+      if(metodo==='r'&&k<=5)h+=' Con k tan chico, el primer lugar de cada lista pesa mucho más que el segundo.';
+      if(metodo==='r'&&k>=90)h+=' Con k grande, los lugares casi pesan lo mismo y solo cuenta en cuántas listas aparece.';
+    }else{
+      h='Consulta propia, sin fragmento correcto de referencia: mira qué lugar ocupa cada fragmento en cada lista. Las palabras que el modelo de juguete no conoce no suman al vector.';
+    }
+    $('.rg09l1-out').textContent=h||'Elige una pregunta.';
+  }
+  $('.rg09l1-p').addEventListener('change',e=>{const s=+e.target.value;if(s<6)$('.rg09l1-q').value=PRE[s][0];else{$('.rg09l1-q').value='';$('.rg09l1-q').focus();}pintar();});
+  $('.rg09l1-q').addEventListener('input',()=>{const q=$('.rg09l1-q').value;const i=PRE.findIndex(p=>p[0]===q);$('.rg09l1-p').value=String(i<0?6:i);pintar();});
+  $('.rg09l1-k').addEventListener('input',pintar);
+  raiz.querySelectorAll('.btns button').forEach(b=>b.addEventListener('click',()=>{metodo=b.dataset.m;pintar();}));
+  $('.rg09l1-q').value=PRE[0][0];
+  pintar();
+})();
+</script>
+<script>
+(function(){
+  const raiz=document.querySelector('[id="09-lab-2"]');
+  const $=s=>raiz.querySelector(s);
+  const NS=[5,10,20,30,50,100,200],KS=[1,3,5,10,20];
+  /* recall@K tras reordenar; filas: N; columnas: K (salida de reordenar.py) */
+  const T={5:[.58,.73,.74,.84,.91],10:[.58,.78,.83,.84,.91],20:[.59,.76,.85,.89,.91],30:[.59,.77,.86,.92,.94],50:[.56,.74,.83,.92,.94],100:[.53,.74,.84,.92,.95],200:[.52,.73,.82,.90,.95]};
+  const BASE=[.49,.68,.74,.84,.91];           /* sin reordenar: los K primeros de la búsqueda */
+  const fmt=(n,d)=>{const s=Math.abs(n).toFixed(d);const p=s.split('.');return p[0].replace(/\B(?=(\d{3})+(?!\d))/g,'.')+(p[1]?','+p[1]:'');};
+  function pintar(){
+    const N=NS[+$('.rg09l2-n').value];
+    let ki=+$('.rg09l2-k').value;
+    let K=KS[ki];
+    const modo=$('.rg09l2-r').value;
+    const con=modo!=='no';
+    let nota='';
+    if(K>N){ki=KS.filter(x=>x<=N).length-1;K=KS[ki];nota=` K no puede pasar de N: se usa K = ${K}.`;}
+    $('.rg09l2-k').value=ki;
+    $('.rg09l2-no').textContent=fmt(N,0);$('.rg09l2-ko').textContent=K;
+    const nEff=con?N:K;               /* sin reordenador solo se recuperan los K que se entregan */
+    const rec=con?(K>=N?BASE[ki]:T[N][ki]):BASE[ki];
+    const lat={emb:30,bus:60,reo:con?5*N:0,gen:1800+20*(K-5)};
+    const tot=lat.emb+lat.bus+lat.reo+lat.gen;
+    const costoGen=((600+400*K)*0.20+300*0.80)/1e6;
+    const costoReo=modo==='api'?Math.ceil(N/100)*0.002:0;
+    const costo=costoGen+costoReo;
+    const mes=costo*60000;
+    /* figura */
+    let g='';
+    g+=`<text x="6" y="16" style="font-size:11px;font-weight:700;fill:var(--muted);letter-spacing:.06em">EXHAUSTIVIDAD (RECALL@K)</text>`;
+    g+=`<rect x="6" y="24" width="348" height="18" rx="4" style="fill:var(--grid)"/>`;
+    g+=`<rect x="6" y="24" width="${348*rec}" height="18" rx="4" style="fill:var(--accent)"/>`;
+    g+=`<text x="${Math.min(340,6+348*rec-6)}" y="37" text-anchor="end" style="font-size:12px;font-weight:700;fill:var(--card)">${fmt(rec,2)}</text>`;
+    g+=`<line x1="${6+348*0.80}" y1="20" x2="${6+348*0.80}" y2="46" style="stroke:var(--warm);stroke-width:2"/>`;
+    g+=`<text x="${6+348*0.80}" y="58" text-anchor="middle" style="font-size:10.5px;fill:var(--warm)">criterio 0,80</text>`;
+    g+=`<text x="6" y="84" style="font-size:11px;font-weight:700;fill:var(--muted);letter-spacing:.06em">UNA CONSULTA, ETAPA POR ETAPA (${fmt(tot,0)} MS)</text>`;
+    const esc=348/3200;let x=6;
+    const seg=[['embedding',lat.emb,'var(--c-tra)'],['búsqueda',lat.bus,'var(--c-red)'],['reordenar',lat.reo,'var(--warm)'],['generar',lat.gen,'var(--c-enl)']];
+    seg.forEach(([n,v,c])=>{if(v>0){g+=`<rect x="${x}" y="92" width="${Math.max(1.5,v*esc)}" height="22" style="fill:${c}"/>`;x+=v*esc;}});
+    let ly=134;
+    seg.forEach(([n,v,c],i)=>{const cx=6+(i%2)*180,cy=ly+Math.floor(i/2)*18;g+=`<rect x="${cx}" y="${cy-9}" width="10" height="10" rx="2" style="fill:${c}"/><text x="${cx+15}" y="${cy}" style="font-size:11px;fill:var(--ink)">${n}: ${fmt(v,0)} ms</text>`;});
+    g+=`<line x1="${6+esc*3000}" y1="88" x2="${6+esc*3000}" y2="118" style="stroke:var(--warm);stroke-width:2"/>`;
+    g+=`<text x="${6+esc*3000}" y="${82}" text-anchor="end" style="font-size:10.5px;fill:var(--warm)">3 s</text>`;
+    g+=`<text x="6" y="190" style="font-size:11px;font-weight:700;fill:var(--muted);letter-spacing:.06em">COSTO DE GENERAR Y REORDENAR</text>`;
+    g+=`<text x="6" y="214" style="font-size:15px;font-weight:700;fill:var(--ink)">${fmt(costo,5)} USD por consulta</text>`;
+    g+=`<text x="6" y="236" style="font-size:12px;fill:var(--muted)">${fmt(mes,2)} USD al mes con 60.000 consultas</text>`;
+    const s=$('.rg09l2-svg');s.setAttribute('viewBox','0 0 360 246');s.innerHTML=g;
+    let h=`Recuperas ${nEff} y entregas ${K}${con?', con reordenador':', sin reordenador'}: exhaustividad ${fmt(rec,2)}, ${fmt(tot,0)} ms típicos, ${fmt(costo,5)} USD por consulta (${fmt(mes,2)} USD al mes con 60.000).${nota}`;
+    if(con&&N===50&&K===5)h+=' Es la v3 del curso: 0,83 frente a 0,74 de la v2, por 250 ms más.';
+    else if(!con&&K===5)h+=' Es la v2 del curso: 0,74.';
+    else if(con&&N>=100)h+=' Con tantos candidatos, el reordenador paga más tiempo y hay más fragmentos parecidos que se cuelan delante del correcto.';
+    else if(con&&N<=10&&K<N)h+=' Con pocos candidatos, el fragmento correcto a veces ni entra a la lista que se reordena.';
+    if(modo==='api'&&N>100)h+=' Con el precio hipotético, más de 100 candidatos cuentan como una segunda búsqueda.';
+    $('.rg09l2-out').textContent=h;
+  }
+  raiz.querySelectorAll('input,select').forEach(e=>{e.addEventListener('input',pintar);e.addEventListener('change',pintar);});
+  pintar();
+})();
+</script>
+</body>
+</html>

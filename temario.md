@@ -49,8 +49,8 @@ Qué resuelve cada opción, qué queda de tu lado, dónde viven los datos en cad
 
 **Laboratorios**
 
-- Elige la opción: marca tus requisitos (residencia de datos, permisos por documento, equipo disponible, volumen) y mira qué opciones quedan
 - Mapa de datos: elige una opción y mira por dónde pasa el texto de un documento confidencial y quién lo puede ver
+- Elige la opción: marca tus requisitos (residencia de datos, permisos por documento, equipo disponible, volumen) y mira qué opciones quedan
 
 **La práctica recomendada:** Antes de elegir dónde se busca, decide dónde se permite que viva cada dato.
 

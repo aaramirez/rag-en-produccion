@@ -1,0 +1,572 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Embeddings · RAG en producción · RAG en producción</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Cómo construir, asegurar y operar un sistema de generación aumentada por recuperación (RAG) que responde con los documentos de la empresa: las opciones de implementación (servicio administrado, plataforma abierta, framework o a la medida), la evaluación primero, la tubería de indexación (documentos, partición, embeddings, base vectorial, frescura), la tubería de consulta (búsqueda híbrida, reordenamiento, reescritura, citas, RAG agéntico y GraphRAG) y la seguridad y la privacidad de punta a punta: permisos, datos personales, borrado, ataques y operación.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="embeddings">
+<header class="topbar"><a class="brand" href="index.html">RAG en <b>producción</b></a><span class="eyebrow">Curso visual e interactivo · Datos e inteligencia artificial</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 06 DE 16</span><h1>Elegir el modelo de embeddings: idioma, tamaño, costo y dónde corre</h1><p class="lede">Un modelo de embeddings es la pieza que decide qué se parece a qué, y casi nadie la mira hasta que una pregunta con un código de error devuelve el fragmento equivocado. Este capítulo compara candidatos con las preguntas de la empresa y no con una tabla pública, cuenta la memoria que ocupa cada decisión de dimensión y cuantización, decide si el texto sale de casa y deja escrito qué se rehace cuando el modelo cambia.</p><p class="descargas"><a href="06-embeddings.md" download>Descargar en Markdown (.md)</a><a href="curso-completo.md" download>El curso completo (.md)</a></p></header>
+<section><h2>Qué hace un modelo de embeddings en un RAG (en un repaso)</h2><div class="prose"><p>Martes 6 de abril de 2027. La partición por encabezados (capítulo 5) ya está en el índice de pruebas y Adrián Cuéllar tiene en pantalla la tabla que Rubén Aldana le pidió el lunes: tres modelos de embeddings, la misma partición, las mismas 100 preguntas con respuesta del <code>conjunto-dorado-v1</code>. «No me digas cuál suena mejor», dice Rubén. «Dime cuántas veces aparece el fragmento correcto entre los cinco primeros.»</p></div><div class="analogia"><b>Imagínalo así</b><p>Piensa en un bibliotecario que no lee las palabras sino que cuelga cada libro en un mapa gigante, cerca de los que tratan de lo mismo. Para encontrar algo, no busca el título: ubica tu pregunta en el mapa y mira qué hay alrededor. El modelo de embeddings es quien dibuja el mapa. Si dibuja mal (si pone «reembolso» lejos de «devolución»), ninguna búsqueda posterior lo arregla.</p></div><div class="prose"><p>Un <b>modelo de embeddings</b> (<i>embedding model</i>) convierte un texto en una lista de números de largo fijo, el <b>embedding</b> (se deja en inglés; en el texto, «vector»), de modo que los textos con significado parecido queden cerca. Qué es un embedding por dentro y cómo se entrena se explica en <a href="https://aaramirez.github.io/modelos-de-ia/02-embeddings.html" target="_blank" rel="noopener">Modelos de IA</a>; aquí interesa lo que cambia cuando el modelo es una pieza de producción. En un <b>RAG</b> (<i>retrieval-augmented generation</i>, generación aumentada por recuperación) el modelo trabaja en las dos <b>tuberías</b> (<i>pipelines</i>): en la <b>tubería de indexación</b> (<i>indexing pipeline</i>) convierte cada <b>fragmento</b> (<i>chunk</i>) una sola vez, y en la <b>tubería de consulta</b> (<i>query pipeline</i>) convierte cada pregunta, en cada consulta. Esa asimetría manda: el costo y la latencia de la pregunta se pagan 60.000 veces al mes; el de los fragmentos, una vez por cada reindexación.</p></div><figure class="fig fig-flujo" id="06-diagrama-1"><div class="lienzo"><svg viewBox="0 0 400 634" role="img" aria-label="El mismo modelo de embeddings en las dos tuberías. Arriba, la indexación: un fragmento de texto pasa por el modelo A, versión de abril, y sale un vector de 1.024 números que se guarda en el índice junto con el nombre del modelo. Abajo, la consulta: la pregunta pasa por el mismo modelo A y su vector se compara con los del índice. Una nota dice que si se cambia el modelo de un lado, los vectores de los dos lados dejan de ser comparables.">
+<defs><marker id="c06d1-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="10" y="20" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="start">UN SOLO MODELO PARA GUARDAR Y PARA PREGUNTAR</text>
+<text x="10" y="44" class="t t-xs t-b k-oper" style="font-size:11px" text-anchor="start">TUBERÍA DE INDEXACIÓN (una vez por fragmento)</text>
+<rect x="90" y="56" width="220" height="46" rx="8" class="d-oper"/>
+<text x="200" y="75" class="t t-s t-b" style="font-size:13px" text-anchor="middle">Fragmento</text>
+<text x="200" y="95" class="t t-s" style="font-size:12px" text-anchor="middle">«…hasta 100 USD…»</text>
+<path d="M200 102L200 116" class="ln" style="stroke-width:1.6" marker-end="url(#c06d1-m)"/>
+<rect x="90" y="116" width="220" height="46" rx="8" class="c-tra"/>
+<text x="200" y="135" class="t t-s t-b" style="font-size:13px" text-anchor="middle">Modelo A</text>
+<text x="200" y="155" class="t t-s" style="font-size:12px" text-anchor="middle">versión 2027-04</text>
+<path d="M200 162L200 176" class="ln" style="stroke-width:1.6" marker-end="url(#c06d1-m)"/>
+<rect x="90" y="176" width="220" height="46" rx="8" class="caja"/>
+<text x="200" y="195" class="t t-s t-b" style="font-size:13px" text-anchor="middle">Vector</text>
+<text x="200" y="215" class="t t-s" style="font-size:12px" text-anchor="middle">1.024 números</text>
+<path d="M200 222L200 236" class="ln" style="stroke-width:1.6" marker-end="url(#c06d1-m)"/>
+<rect x="90" y="236" width="220" height="46" rx="8" class="c-enl"/>
+<text x="200" y="255" class="t t-s t-b" style="font-size:13px" text-anchor="middle">Índice</text>
+<text x="200" y="275" class="t t-s" style="font-size:12px" text-anchor="middle">se guarda con el modelo: A</text>
+<text x="10" y="308" class="t t-xs t-b k-sis" style="font-size:11px" text-anchor="start">TUBERÍA DE CONSULTA (una vez por pregunta,</text>
+<text x="10" y="322" class="t t-xs t-b k-sis" style="font-size:11px" text-anchor="start">30 ms en el ejemplo)</text>
+<rect x="90" y="334" width="220" height="46" rx="8" class="d-sis"/>
+<text x="200" y="353" class="t t-s t-b" style="font-size:13px" text-anchor="middle">Pregunta</text>
+<text x="200" y="373" class="t t-s" style="font-size:12px" text-anchor="middle">«¿hasta qué monto…?»</text>
+<path d="M200 380L200 394" class="ln" style="stroke-width:1.6" marker-end="url(#c06d1-m)"/>
+<rect x="90" y="394" width="220" height="46" rx="8" class="c-tra"/>
+<text x="200" y="413" class="t t-s t-b" style="font-size:13px" text-anchor="middle">Modelo A</text>
+<text x="200" y="433" class="t t-s" style="font-size:12px" text-anchor="middle">el mismo</text>
+<path d="M200 440L200 454" class="ln" style="stroke-width:1.6" marker-end="url(#c06d1-m)"/>
+<rect x="90" y="454" width="220" height="46" rx="8" class="caja"/>
+<text x="200" y="473" class="t t-s t-b" style="font-size:13px" text-anchor="middle">Vector</text>
+<text x="200" y="493" class="t t-s" style="font-size:12px" text-anchor="middle">1.024 números</text>
+<path d="M200 500L200 514" class="ln" style="stroke-width:1.6" marker-end="url(#c06d1-m)"/>
+<rect x="90" y="514" width="220" height="46" rx="8" class="c-enl"/>
+<text x="200" y="533" class="t t-s t-b" style="font-size:13px" text-anchor="middle">Búsqueda</text>
+<text x="200" y="553" class="t t-s" style="font-size:12px" text-anchor="middle">los más cercanos</text>
+<path d="M310 259L362 259L362 537L312 537" class="ln ln-d" style="stroke-width:1.6" marker-end="url(#c06d1-m)"/>
+<text x="354" y="314" class="t t-xs t-m" style="font-size:11px" text-anchor="end">se compara</text>
+<rect x="10" y="576" width="380" height="48" rx="8" class="caja" style="stroke-dasharray:5 4"/>
+<text x="200" y="598" class="t t-s" style="font-size:12px" text-anchor="middle">Si el modelo cambia de un lado y no del otro, las distancias</text>
+<text x="200" y="614" class="t t-s" style="font-size:12px" text-anchor="middle">no significan nada: por eso el índice recuerda su modelo.</text>
+</svg></div><figcaption><b>Un solo modelo para guardar y para preguntar.</b> Arriba, la indexación: un fragmento pasa por el modelo A y su vector de 1.024 números se guarda en el índice junto con el nombre del modelo. Abajo, la consulta: la pregunta pasa por el mismo modelo, en unos 30 ms en el ejemplo, y su vector se compara con los del índice. Si el modelo cambia de un lado y no del otro, las distancias dejan de significar algo; por eso el índice recuerda con qué modelo se construyó.</figcaption></figure><div class="prose"><p>Hay dos consecuencias que se olvidan con facilidad. La primera: el modelo solo conoce lo que vio al entrenarse, y no sabe nada de los códigos, las siglas ni los nombres de producto de la empresa; los trata como sílabas sueltas. La segunda: la cercanía es una propiedad del modelo, no del texto. Dos modelos distintos ordenan los mismos fragmentos de forma distinta, y por eso la elección se mide.</p></div><figure class="fig fig-mapa" id="06-diagrama-2"><div class="lienzo"><svg viewBox="0 0 400 510" role="img" aria-label="Mapa de dos dimensiones, ilustrativo, del espacio de vectores. Hay tres grupos de fragmentos: los de reembolsos (política 012 versión 4, política 013 y guía de reclamos 021), los de errores del equipo (códigos E-214, E-210 y E-118) y los de reconexión y cierre contable. La pregunta de Celia cae dentro del grupo de reembolsos; se marcan los tres fragmentos más cercanos. El espacio real tiene 1.024 dimensiones, no dos.">
+<defs><marker id="c06d2-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="10" y="20" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="start">EL ESPACIO DE VECTORES, PROYECTADO A DOS</text>
+<text x="10" y="34" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="start">DIMENSIONES</text>
+<rect x="10" y="54" width="380" height="400" rx="8" class="caja"/>
+<ellipse cx="125" cy="154" rx="112" ry="64" class="c-red" style="fill-opacity:.35"/>
+<text x="125" y="78" class="t t-xs t-b k-red" style="font-size:11px" text-anchor="middle">temas de reembolsos</text>
+<ellipse cx="270" cy="294" rx="108" ry="56" class="c-enl" style="fill-opacity:.35"/>
+<text x="270" y="222" class="t t-xs t-b k-enl" style="font-size:11px" text-anchor="middle">códigos de error del equipo</text>
+<ellipse cx="130" cy="399" rx="118" ry="44" class="c-fis" style="fill-opacity:.3"/>
+<text x="130" y="354" class="t t-xs t-b k-fis" style="font-size:11px" text-anchor="middle">tarifas y cierre contable</text>
+<circle cx="62" cy="146" r="6" class="c-red"/>
+<text x="62" y="135" class="t t-xs t-mono" style="font-size:11px" text-anchor="middle">POL-FIN-013</text>
+<circle cx="175" cy="132" r="6" class="c-red"/>
+<text x="175" y="121" class="t t-xs t-mono" style="font-size:11px" text-anchor="middle">POL-FIN-012 v4</text>
+<circle cx="100" cy="196" r="6" class="c-red"/>
+<text x="100" y="216" class="t t-xs t-mono" style="font-size:11px" text-anchor="middle">MAN-AT-021</text>
+<circle cx="225" cy="286" r="6" class="c-enl"/>
+<text x="225" y="275" class="t t-xs t-mono" style="font-size:11px" text-anchor="middle">E-214</text>
+<circle cx="300" cy="316" r="6" class="c-enl"/>
+<text x="300" y="336" class="t t-xs t-mono" style="font-size:11px" text-anchor="middle">E-210</text>
+<circle cx="335" cy="272" r="6" class="c-enl"/>
+<text x="335" y="261" class="t t-xs t-mono" style="font-size:11px" text-anchor="middle">E-118</text>
+<circle cx="85" cy="389" r="6" class="c-fis"/>
+<text x="85" y="378" class="t t-xs t-mono" style="font-size:11px" text-anchor="middle">POL-FIN-020</text>
+<circle cx="190" cy="416" r="6" class="c-fis"/>
+<text x="190" y="436" class="t t-xs t-mono" style="font-size:11px" text-anchor="middle">FIN-CIE-003</text>
+<path d="M135 166l3.5 7.5 8.5 1-6.3 5.5 2 8.5-7.7-4.5-7.7 4.5 2-8.5-6.3-5.5 8.5-1z" class="c-apl"/>
+<text x="149" y="180" class="t t-xs t-b k-apl" style="font-size:11px" text-anchor="start">Q-001 (Celia)</text>
+<path d="M135 174L62 146" class="ln ln-d s-apl" style="stroke-width:1.4"/>
+<path d="M135 174L175 132" class="ln ln-d s-apl" style="stroke-width:1.4"/>
+<path d="M135 174L100 196" class="ln ln-d s-apl" style="stroke-width:1.4"/>
+<text x="200" y="472" class="t t-s t-m" style="font-size:12px" text-anchor="middle">Las líneas punteadas unen la pregunta con sus tres vecinos más</text>
+<text x="200" y="488" class="t t-s t-m" style="font-size:12px" text-anchor="middle">cercanos; los de otros temas quedan lejos.</text>
+</svg></div><figcaption><b>El espacio de vectores, proyectado a dos dimensiones.</b> Los fragmentos del mismo tema quedan juntos: los de reembolsos (políticas 012 y 013, guía de reclamos), los códigos de error del equipo y las tarifas con el cierre contable. La pregunta de Celia, Q-001, cae dentro del grupo de reembolsos y sus tres vecinos más cercanos (líneas punteadas) son los fragmentos de ese tema. Es un dibujo ilustrativo: el espacio real tiene 1.024 dimensiones y no se puede dibujar.</figcaption></figure><div class="lab" id="06-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Busca con vectores: mueve la pregunta en un mapa de dos dimensiones y mira qué fragmentos quedan más cerca</h3></div><p class="hint">Empieza con Q-001 (la pregunta de Celia) y mira los tres más cercanos: las versiones 3 y 4 de la política de reembolsos quedan casi en el mismo punto. Marca «solo la versión vigente» y compara. Después elige Q-014 (el error E-214): ¿cuál es el fragmento más cercano? Mueve la pregunta un poco y mira cuándo cambia. Prueba la medida «coseno» y mira qué pasa con dos puntos que están en la misma dirección pero a distinta distancia.</p><style>
+[id="06-lab-1"] .rg06l1-map{width:100%;max-width:640px;height:auto;display:block;background:var(--card);border:1px solid var(--line);border-radius:10px;touch-action:none;cursor:crosshair}
+[id="06-lab-1"] .rg06l1-map text{font:600 7px var(--f-mono);fill:var(--ink)}
+[id="06-lab-1"] .rg06l1-map .z{fill:var(--accent-soft);stroke:var(--accent);stroke-width:1;stroke-dasharray:4 3;opacity:.55}
+[id="06-lab-1"] .rg06l1-map .zt{font:700 7px var(--f-display);fill:var(--muted);letter-spacing:.04em}
+[id="06-lab-1"] .rg06l1-map .p{fill:var(--card);stroke:var(--muted);stroke-width:1.6}
+[id="06-lab-1"] .rg06l1-map .p.v{fill:var(--accent);stroke:var(--accent)}
+[id="06-lab-1"] .rg06l1-map .p.x{opacity:.35}
+[id="06-lab-1"] .rg06l1-map .q{fill:var(--warm);stroke:var(--card);stroke-width:1.5}
+[id="06-lab-1"] .rg06l1-map .ray{stroke:var(--warm);stroke-width:1.2;stroke-dasharray:3 3}
+[id="06-lab-1"] .rg06l1-t{width:100%;max-width:640px;border-collapse:collapse;font:500 .82rem/1.3 var(--f-display)}
+[id="06-lab-1"] .rg06l1-t th,[id="06-lab-1"] .rg06l1-t td{padding:4px 6px;border-bottom:1px solid var(--line);text-align:left}
+[id="06-lab-1"] .rg06l1-t th{font:700 .68rem var(--f-display);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+[id="06-lab-1"] .rg06l1-t tr.s td{background:var(--good-soft)}
+[id="06-lab-1"] .rg06l1-t td.n{font-family:var(--f-mono);text-align:right}
+[id="06-lab-1"] .rg06l1-b{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+</style>
+<div class="rg06l1-b" role="group" aria-label="Preguntas de ejemplo">
+  <button type="button" data-q="q001">Q-001: reembolso por cobro duplicado</button>
+  <button type="button" data-q="q014">Q-014: error E-214</button>
+  <button type="button" data-q="q027">Q-027: reconectar a un comercio</button>
+</div>
+<div class="ctls">
+  <div class="opciones">
+    <label>Medida de cercanía
+      <select id="rg06l1-m"><option value="euc">Distancia euclidiana</option><option value="cos">Coseno (ángulo desde el origen)</option></select></label>
+    <label>Fragmentos que se devuelven (K)
+      <select id="rg06l1-k"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select></label>
+  </div>
+  <label class="ctl">Pregunta, eje horizontal <output id="rg06l1-xo">24</output><input type="range" id="rg06l1-x" min="0" max="100" value="24"></label>
+  <label class="ctl">Pregunta, eje vertical <output id="rg06l1-yo">68</output><input type="range" id="rg06l1-y" min="0" max="100" value="68"></label>
+  <label style="display:flex;gap:8px;align-items:center;font:500 .88rem var(--f-display)"><input type="checkbox" id="rg06l1-vig"><span>Dejar solo la versión vigente (metadato «vigente = sí»)</span></label>
+</div>
+<svg class="rg06l1-map" id="rg06l1-svg" viewBox="0 0 400 300" role="img" aria-label="Mapa de dos dimensiones con los fragmentos del minicorpus y la pregunta" tabindex="0"></svg>
+<p class="hint" style="margin:4px 0">Toca el mapa para mover la pregunta, o usa los deslizadores o las flechas del teclado con el mapa enfocado. El mapa es ilustrativo: un modelo real usa 1.024 dimensiones.</p>
+<table class="rg06l1-t" aria-label="Los fragmentos más cercanos"><thead><tr><th>#</th><th>Fragmento</th><th style="text-align:right">Distancia o similitud</th><th>Estado</th></tr></thead><tbody id="rg06l1-tb"></tbody></table>
+<div class="readout texto" id="rg06l1-out" aria-live="polite"></div></div></section>
+<section><h2>Tablas de comparación como MTEB y por qué no reemplazan tu conjunto dorado</h2><div class="prose"><p>La primera tentación es abrir una tabla pública y elegir al primero. La más conocida es <b>MTEB</b> (<i>Massive Text Embedding Benchmark</i>, banco de pruebas masivo de embeddings de texto), propuesto por Muennighoff y otros en 2022 (<a href="https://arxiv.org/abs/2210.07316" target="_blank" rel="noopener">arXiv 2210.07316</a>): reúne muchos conjuntos de datos de varias tareas (recuperación, clasificación, agrupamiento y otras) y su tabla pública, el <a href="https://huggingface.co/spaces/mteb/leaderboard" target="_blank" rel="noopener">leaderboard de MTEB</a>, se actualiza con modelos nuevos. Es un buen punto de partida para armar una lista corta, y nada más.</p><p>Tiene límites que importan en producción. Promedia tareas que no son la tuya: un buen promedio puede esconder un mal resultado en recuperación de manuales en español. Sus conjuntos son públicos, así que un modelo pudo haberlos visto al entrenarse, y conviene mirar si el puntaje lo midió un tercero o lo informó quien publicó el modelo. Y no mide lo que a la empresa ficticia le duele: códigos como E-214, la sigla «NC» (nota de crédito), tablas convertidas en texto y preguntas escritas por una supervisora con prisa.</p><p>Por eso el criterio del curso es otro: el <b>conjunto dorado</b> (<i>golden set</i>, capítulo 3) decide. Adrián corrió los tres candidatos con la misma partición y las mismas 100 preguntas, y midió la <b>exhaustividad</b> (<i>recall</i>) en los cinco primeros, la fracción de preguntas cuyo fragmento correcto está entre los cinco que devuelve la búsqueda:</p><div class="tbl"><table><thead><tr><th>Candidato</th><th>Qué es</th><th>recall@5</th></tr></thead><tbody><tr><td>A</td><td>Abierto, multilingüe, 1.024 dimensiones, corre en la infraestructura de la empresa</td><td>0,66</td></tr><tr><td>B</td><td>Por <b>API</b> (<i>application programming interface</i>, interfaz de programación) de un proveedor, multilingüe</td><td>0,68</td></tr><tr><td>C</td><td>Entrenado solo con texto en inglés</td><td>0,51</td></tr></tbody></table></div><p>Los tres son candidatos anónimos: los resultados son sintéticos y no se atribuyen a ningún producto. Lo que enseñan es cómo se lee una tabla así. C queda claramente atrás: 15 puntos porcentuales no son ruido. Entre A y B hay 2 puntos. Con 100 preguntas, el error estándar de una proporción cercana a 0,67 es de unos 4,7 puntos (la raíz de 0,67 × 0,33 / 100), de modo que una diferencia de 2 puntos está dentro del ruido: con otras 100 preguntas podría invertirse. Rubén propone elegir A, y la razón no es el número: A no saca texto de la casa y B sí. Cuando dos candidatos empatan, decide el requisito que no se mide en la tabla.</p></div></section>
+<section><h2>Español y varios idiomas: modelos multilingües y preguntas que mezclan idiomas</h2><div class="prose"><p>C no falló por casualidad. Un modelo entrenado solo con inglés ve el español como una lengua que no conoce: «reembolso» y «devolución» no quedan cerca porque nunca los vio usarse de la misma manera. Para documentos en español hay dos familias de opciones. Los <b>modelos multilingües</b> (<i>multilingual models</i>) se entrenan con muchas lenguas a la vez y ponen en el mismo mapa un fragmento en español y una pregunta en inglés; algunos ejemplos públicos a diciembre de 2026 son <a href="https://huggingface.co/BAAI/bge-m3" target="_blank" rel="noopener">BGE-M3</a> (1.024 dimensiones, entradas de hasta 8.192 <b>tokens</b>, los pedazos de palabra con que un modelo cuenta el texto, más de 100 lenguas, licencia MIT, y genera vectores densos, dispersos y de varios vectores por texto), <a href="https://huggingface.co/intfloat/multilingual-e5-large" target="_blank" rel="noopener">multilingual-e5-large</a> y <a href="https://huggingface.co/Qwen/Qwen3-Embedding-0.6B" target="_blank" rel="noopener">Qwen3-Embedding-0.6B</a> (hasta 1.024 dimensiones, más de 100 lenguas, licencia Apache-2.0). Son ejemplos del mercado, no recomendaciones: la lista de opciones de implementación es del <a href="https://aaramirez.github.io/rag-en-produccion/02-opciones-de-implementacion.html" target="_blank" rel="noopener">capítulo 2</a>, y la decisión, de tu conjunto dorado.</p><p>La otra familia son los modelos específicos de un idioma o de un dominio, que pueden ganar en lo suyo y perder fuera. Para una empresa que escribe en español y guarda arquitectura en un repositorio con documentos en inglés, un multilingüe resuelve dos cosas a la vez.</p><p>El caso que más se olvida es el de las <b>preguntas que mezclan idiomas</b>. Un técnico escribe «¿qué hago con el error E-214 del router?» y un manual de <code>kb-arquitectura</code> dice «gateway timeout». Una atención escribe en español sobre un documento en inglés. Para no descubrirlo en producción, el conjunto dorado incluye algunas preguntas en español sobre documentos en inglés y algunas con términos en inglés dentro de una frase en español, y se mide aparte.</p><p>Dos detalles prácticos que rompen resultados sin dar error. Algunos modelos esperan un texto distinto para la pregunta y para el fragmento: un prefijo («query: » y «passage: » en la familia e5) o una instrucción para la pregunta, como la que admite Qwen3-Embedding. Si se olvida, los vectores existen y la búsqueda funciona, solo que peor. Y los modelos tienen un largo máximo de entrada: lo que sobra se corta sin aviso, así que un fragmento de 1.200 palabras en un modelo de 512 tokens se indexa solo por su principio. El largo máximo es un dato más del modelo que la partición debe respetar.</p></div></section>
+<section><h2>Dimensión, embeddings Matryoshka y cuantización: memoria frente a calidad</h2><div class="prose"><p>Cada fragmento ocupa en el índice tantos números como dimensiones tenga el modelo, y cada número ocupa lo que diga su tipo. La cuenta de la empresa ficticia es corta: 52.000 fragmentos × 1.024 dimensiones × 4 bytes (un número de 32 bits, <b>float32</b>) son 213 MB de <b>RAM</b> (memoria de trabajo del servidor), sin contar el grafo del índice, que se suma encima (capítulo 7). Es poco para esta escala, y por eso conviene entender qué pasaría con un corpus 20 veces mayor, o con varios índices por área.</p><p>Hay tres perillas, y cada una cambia memoria y calidad:</p><ul><li><b>Menos dimensiones.</b> Los <b>embeddings Matryoshka</b> (<i>Matryoshka representation learning</i>, aprendizaje de representaciones tipo muñeca rusa), propuestos por Kusupati y otros en 2022 (<a href="https://arxiv.org/abs/2205.13147" target="_blank" rel="noopener">arXiv 2205.13147</a>), se entrenan para que las primeras dimensiones ya sean un buen vector por sí solas: se puede cortar un vector de 1.024 a 256 y seguir buscando. Solo funciona sin gran pérdida con modelos entrenados así: el modelo de Qwen3 que se citó admite dimensiones de 32 a 1.024, y la API de OpenAI permite acortar sus <code>text-embedding-3</code> con el parámetro <code>dimensions</code> (de 1.536 o 3.072 dimensiones de partida). Cortar a mano el vector de un modelo que no es Matryoshka es una mala idea; y si se corta, hay que volver a normalizarlo.</li><li><b>Números más chicos.</b> La <b>cuantización</b> (<i>quantization</i>) guarda cada número con menos bits: <b>int8</b> (un byte, 4 veces menos memoria) o <b>binaria</b> (un bit por dimensión, 32 veces menos). La documentación de Qdrant da esos mismos factores, y la de pgvector ofrece <code>halfvec</code> (2 bytes por número), <code>bit</code> y la función <code>binary_quantize</code>.</li><li><b>Reordenar con los originales.</b> Con cuantización agresiva se buscan, por ejemplo, 100 candidatos con los vectores chicos y se reordenan con los vectores completos, que quedan en disco. Es lo que Qdrant llama <i>rescoring</i> y pgvector recomienda para el binario.</li></ul><p>La memoria sale de una multiplicación; la calidad, no, y hay que medirla. El laboratorio calcula la memoria exacta y estima la caída de la exhaustividad con factores supuestos, y la práctica siguiente la mide en un corpus sintético.</p></div><figure class="fig fig-comparacion" id="06-diagrama-3"><div class="lienzo"><svg viewBox="0 0 400 430" role="img" aria-label="Barras con la memoria que ocupan 52.000 vectores de 1.024 dimensiones: 213 megabytes en float32, 53 en int8, 6,7 en binario de un bit por dimensión; y 53 megabytes si se trunca a 256 dimensiones en float32. A la derecha, el recall@5 de un corpus sintético de juguete: 0,94 en float32 e int8, 0,53 en binario solo, 0,94 en binario con reordenamiento de los 100 mejores con el vector original y 0,46 al truncar a 256 dimensiones.">
+<defs><marker id="c06d3-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="10" y="20" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="start">MEMORIA Y CALIDAD: LO QUE OCUPA CADA</text>
+<text x="10" y="34" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="start">REPRESENTACIÓN</text>
+<text x="10" y="64" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="start">MEMORIA (52.000 FRAGMENTOS)</text>
+<text x="390" y="64" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="end">RECALL@5</text>
+<text x="390" y="78" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="end">(juguete)</text>
+<text x="10" y="92" class="t t-s" style="font-size:12px" text-anchor="start">float32, 1.024 dimensiones</text>
+<rect x="10" y="100" width="230" height="22" rx="4" class="c-red"/>
+<text x="248" y="116" class="t t-s t-b" style="font-size:12px" text-anchor="start">213 MB</text>
+<rect x="326" y="96" width="64" height="28" rx="8" class="caja"/>
+<text x="358" y="114" class="t t-s t-b" style="font-size:14px" text-anchor="middle">0,94</text>
+<text x="10" y="144" class="t t-s" style="font-size:12px" text-anchor="start">int8, 1.024 dimensiones</text>
+<rect x="10" y="152" width="57.23" height="22" rx="4" class="c-enl"/>
+<text x="75.23" y="168" class="t t-s t-b" style="font-size:12px" text-anchor="start">53 MB</text>
+<rect x="326" y="148" width="64" height="28" rx="8" class="caja"/>
+<text x="358" y="166" class="t t-s t-b" style="font-size:14px" text-anchor="middle">0,94</text>
+<text x="10" y="196" class="t t-s" style="font-size:12px" text-anchor="start">binario, 1.024 dimensiones</text>
+<rect x="10" y="204" width="7.23474" height="22" rx="4" class="c-fis"/>
+<text x="25.2347" y="220" class="t t-s t-b" style="font-size:12px" text-anchor="start">6,7 MB</text>
+<rect x="326" y="200" width="64" height="28" rx="8" class="caja"/>
+<text x="358" y="218" class="t t-s t-b" style="font-size:14px" text-anchor="middle">0,53</text>
+<text x="10" y="248" class="t t-s" style="font-size:12px" text-anchor="start">binario + reordenar 100</text>
+<rect x="10" y="256" width="7.23474" height="22" rx="4" class="c-fis"/>
+<text x="25.2347" y="272" class="t t-s t-b" style="font-size:12px" text-anchor="start">6,7 MB + originales</text>
+<rect x="326" y="252" width="64" height="28" rx="8" class="caja"/>
+<text x="358" y="270" class="t t-s t-b" style="font-size:14px" text-anchor="middle">0,94</text>
+<text x="10" y="300" class="t t-s" style="font-size:12px" text-anchor="start">float32 truncado a 256</text>
+<rect x="10" y="308" width="57.23" height="22" rx="4" class="c-tra"/>
+<text x="75.23" y="324" class="t t-s t-b" style="font-size:12px" text-anchor="start">53 MB</text>
+<rect x="326" y="304" width="64" height="28" rx="8" class="caja"/>
+<text x="358" y="322" class="t t-s t-b" style="font-size:14px" text-anchor="middle">0,46</text>
+<rect x="10" y="356" width="380" height="64" rx="8" class="caja" style="stroke-dasharray:5 4"/>
+<text x="200" y="378" class="t t-s" style="font-size:12px" text-anchor="middle">Cuantizar y truncar ahorran memoria; reordenar con el vector</text>
+<text x="200" y="394" class="t t-s" style="font-size:12px" text-anchor="middle">original recupera la calidad. El juguete es sintético: mide</text>
+<text x="200" y="410" class="t t-s" style="font-size:12px" text-anchor="middle">tu propio conjunto dorado.</text>
+</svg></div><figcaption><b>Memoria y calidad: lo que ocupa cada representación.</b> Las barras muestran la memoria de 52.000 fragmentos de 1.024 dimensiones: 213 MB en float32, 53 en int8, 6,7 en binario (un bit por dimensión); y 53 MB si se trunca a 256 dimensiones. A la derecha, el recall@5 de un corpus sintético de juguete (la práctica siguiente): cuantizar a int8 no se nota, el binario, sin reordenar, pierde casi la mitad, el binario con reordenamiento de los 100 mejores vuelve al nivel original y truncar sin entrenar con Matryoshka cuesta mucho.</figcaption></figure><div class="lab" id="06-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Dimensión y memoria: elige dimensión, cuantización y cantidad de fragmentos y mira cuánta memoria ocupa el índice y cuánto cae la exhaustividad</h3></div><p class="hint">Parte de la cuenta del capítulo (52.000 fragmentos, 1.024 dimensiones, float32: 213 MB). Cambia la cuantización a int8 y luego a binario. Prueba «binario + reordenar» y mira dónde quedan los originales. Sube los fragmentos a un millón y mira cuándo float32 deja de caber en una máquina de 2 GB de RAM. ¿Qué combinación te deja menos memoria sin perder más de un punto de exhaustividad estimada?</p><style>
+[id="06-lab-2"] .rg06l2-g{display:grid;gap:8px;max-width:640px}
+[id="06-lab-2"] .rg06l2-r{display:grid;grid-template-columns:minmax(84px,130px) 1fr minmax(64px,auto);gap:8px;align-items:center;font:500 .82rem var(--f-display)}
+[id="06-lab-2"] .rg06l2-bar{height:22px;border-radius:5px;background:var(--grid);overflow:hidden;position:relative}
+[id="06-lab-2"] .rg06l2-bar i{display:block;height:100%;background:var(--accent);min-width:3px;transition:width .2s}
+[id="06-lab-2"] .rg06l2-bar i.w{background:var(--warm)}
+[id="06-lab-2"] .rg06l2-bar i.g{background:var(--good)}
+[id="06-lab-2"] .rg06l2-r b{font:700 .76rem var(--f-mono);color:var(--ink);text-align:right;white-space:nowrap}
+@media (prefers-reduced-motion: reduce){[id="06-lab-2"] .rg06l2-bar i{transition:none}}
+</style>
+<div class="ctls">
+  <div class="opciones">
+    <label>Dimensión del vector
+      <select id="rg06l2-d"><option value="128">128 (truncado)</option><option value="256">256 (truncado)</option><option value="512">512 (truncado)</option><option value="1024" selected>1.024 (completo)</option><option value="1536">1.536 (otro modelo)</option><option value="3072">3.072 (otro modelo)</option></select></label>
+    <label>Cuantización
+      <select id="rg06l2-q"><option value="f32" selected>float32 (4 bytes por número)</option><option value="f16">float16 (2 bytes)</option><option value="i8">int8 (1 byte)</option><option value="b1">binario (1 bit)</option><option value="b1r">binario + reordenar (originales)</option></select></label>
+  </div>
+  <label class="ctl">Fragmentos en el índice <output id="rg06l2-no">52.000</output><input type="range" id="rg06l2-n" min="0" max="8" value="4"></label>
+</div>
+<div class="rg06l2-g" role="img" aria-label="Barras de memoria en RAM y de exhaustividad estimada">
+  <div class="rg06l2-r"><span>Memoria en RAM</span><div class="rg06l2-bar"><i id="rg06l2-bm"></i></div><b id="rg06l2-tm"></b></div>
+  <div class="rg06l2-r"><span>Memoria base (float32, 1.024)</span><div class="rg06l2-bar"><i class="w" id="rg06l2-bb"></i></div><b id="rg06l2-tb"></b></div>
+  <div class="rg06l2-r"><span>recall@5 estimado</span><div class="rg06l2-bar"><i class="g" id="rg06l2-br"></i></div><b id="rg06l2-tr"></b></div>
+</div>
+<p class="hint" style="margin:6px 0">La memoria es una cuenta exacta (fragmentos × dimensiones × bytes), sin contar el grafo del índice. La exhaustividad es <b>ilustrativa</b>: parte de 0,66 (el candidato A del capítulo) y le aplica factores supuestos, no medidos. Mide los tuyos con el conjunto dorado.</p>
+<div class="readout texto" id="rg06l2-out" aria-live="polite"></div></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Mide la memoria y la calidad de cada representación</h3></div><p>Vas a calcular la memoria de los 52.000 fragmentos y a medir qué cuesta cuantizar o truncar en un corpus sintético: 200 temas con 100 fragmentos parecidos cada uno, y consultas que son un fragmento con ruido. Es un juguete (la varianza decae por dimensión para imitar un modelo Matryoshka), no un modelo real; sirve para ver los órdenes de magnitud. Crea una carpeta y un entorno virtual:</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><div class="cmd-l"><code>python -m venv .venv</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>.venv\Scripts\activate</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>pip install numpy scikit-learn</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>python3 -m venv .venv</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>source .venv/bin/activate</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>pip install numpy scikit-learn</code><button type="button" class="copiar">Copiar</button></div></div></div><p>Guarda este programa como <code>memoria_vectores.py</code>:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">"""Memoria y calidad de un indice de vectores: float32, int8, binario y vectores truncados (datos sinteticos)."""</span>
+<span class="ln">import numpy as np</span>
+<span class="ln"></span>
+<span class="ln"># 1) La cuenta del indice de la empresa ficticia: 52.000 fragmentos de 1.024 dimensiones</span>
+<span class="ln">FRAGMENTOS, DIM = 52_000, 1024</span>
+<span class="ln">for nombre, bytes_por_dim in [("float32", 4), ("int8", 1), ("binario (1 bit)", 1 / 8)]:</span>
+<span class="ln">    mb = FRAGMENTOS * DIM * bytes_por_dim / 1e6</span>
+<span class="ln">    print(f"{nombre:16s} {mb:8.1f} MB")</span>
+<span class="ln"></span>
+<span class="ln"># 2) Calidad en un corpus sintetico: 200 temas, 100 fragmentos por tema (todos parecidos entre si).</span>
+<span class="ln">#    Cada consulta es el vector de UN fragmento con ruido: ese es el fragmento correcto.</span>
+<span class="ln">#    La varianza decae por dimension, como en un modelo entrenado con Matryoshka. Es un juguete, no un modelo real.</span>
+<span class="ln">rng = np.random.default_rng(7)</span>
+<span class="ln">TEMAS, POR_TEMA, Q, K = 200, 100, 300, 5</span>
+<span class="ln">peso = 1.0 / np.sqrt(1.0 + np.arange(DIM) / 120.0)</span>
+<span class="ln">centros = rng.standard_normal((TEMAS, DIM)).astype(np.float32) * peso</span>
+<span class="ln">base = np.repeat(centros, POR_TEMA, axis=0) + 0.55 * rng.standard_normal((TEMAS * POR_TEMA, DIM)).astype(np.float32) * peso</span>
+<span class="ln">base /= np.linalg.norm(base, axis=1, keepdims=True)</span>
+<span class="ln">correcto = rng.choice(len(base), Q, replace=False)</span>
+<span class="ln">consultas = base[correcto] + 1.8 * rng.standard_normal((Q, DIM)).astype(np.float32) * peso / np.sqrt(DIM) * 4</span>
+<span class="ln">consultas /= np.linalg.norm(consultas, axis=1, keepdims=True)</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def acierto(puntajes, k=K):</span>
+<span class="ln">    """Fraccion de consultas cuyo fragmento correcto queda entre los k primeros (recall@k)."""</span>
+<span class="ln">    mejores = np.argsort(-puntajes, axis=1)[:, :k]</span>
+<span class="ln">    return np.mean([c in m for c, m in zip(correcto, mejores)])</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">print(f"\nrecall@{K}: el fragmento correcto entre los {K} primeros ({len(base)} fragmentos, {Q} consultas)")</span>
+<span class="ln">print(f"float32 completo             {acierto(consultas @ base.T):.2f}")</span>
+<span class="ln"></span>
+<span class="ln"># int8: un factor por dimension, valores entre -127 y 127</span>
+<span class="ln">escala = np.abs(base).max(axis=0) / 127</span>
+<span class="ln">b8 = np.round(base / escala).astype(np.int8)</span>
+<span class="ln">print(f"int8                         {acierto((consultas * escala) @ b8.T.astype(np.float32)):.2f}")</span>
+<span class="ln"></span>
+<span class="ln"># binario: solo el signo de cada dimension; la distancia de Hamming equivale al producto de los signos</span>
+<span class="ln">pbin = np.sign(consultas) @ np.sign(base).T</span>
+<span class="ln">print(f"binario (1 bit)              {acierto(pbin):.2f}")</span>
+<span class="ln"></span>
+<span class="ln"># binario + reordenar los 100 mejores con el float32 original (rescore)</span>
+<span class="ln">resc = np.full_like(pbin, -9.0)</span>
+<span class="ln">for i, q in enumerate(consultas):</span>
+<span class="ln">    c = np.argsort(-pbin[i])[:100]</span>
+<span class="ln">    resc[i, c] = base[c] @ q</span>
+<span class="ln">print(f"binario + reordenar 100      {acierto(resc):.2f}")</span>
+<span class="ln"></span>
+<span class="ln"># truncar a las primeras dimensiones y renormalizar (Matryoshka)</span>
+<span class="ln">for d in (512, 256, 128):</span>
+<span class="ln">    bt = base[:, :d] / np.linalg.norm(base[:, :d], axis=1, keepdims=True)</span>
+<span class="ln">    qt = consultas[:, :d] / np.linalg.norm(consultas[:, :d], axis=1, keepdims=True)</span>
+<span class="ln">    print(f"truncado a {d:4d} dimensiones   {acierto(qt @ bt.T):.2f}   ({FRAGMENTOS * d * 4 / 1e6:.0f} MB para {FRAGMENTOS} fragmentos)")</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 53 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><div class="cmd-l"><code>python memoria_vectores.py</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>python3 memoria_vectores.py</code><button type="button" class="copiar">Copiar</button></div></div></div><p>La salida (en esta máquina; las cifras de recall dependen de la semilla, pero el orden no):</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">float32             213.0 MB</span>
+<span class="ln">int8                 53.2 MB</span>
+<span class="ln">binario (1 bit)       6.7 MB</span>
+<span class="ln"></span>
+<span class="ln">recall@5: el fragmento correcto entre los 5 primeros (20000 fragmentos, 300 consultas)</span>
+<span class="ln">float32 completo             0.94</span>
+<span class="ln">int8                         0.94</span>
+<span class="ln">binario (1 bit)              0.53</span>
+<span class="ln">binario + reordenar 100      0.94</span>
+<span class="ln">truncado a  512 dimensiones   0.77   (106 MB para 52000 fragmentos)</span>
+<span class="ln">truncado a  256 dimensiones   0.46   (53 MB para 52000 fragmentos)</span>
+<span class="ln">truncado a  128 dimensiones   0.20   (27 MB para 52000 fragmentos)</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><ol class="steps"><li><span>Compara el recall@5 del float32 con el de int8 y con el del binario.</span></li><li><span>Mira la fila «binario + reordenar 100»: usa los bits para elegir 100 candidatos y el float32 para ordenarlos.</span></li><li><span>Cambia <code>1.8 * rng</code> (el ruido de la consulta) por <code>1.0 * rng</code> y por <code>2.4 * rng</code> y vuelve a correrlo.</span></li></ol><p><b>Qué observar:</b> pasar de float32 a int8 reduce la memoria 4 veces y no mueve el recall en este corpus; el binario reduce 32 veces pero pierde calidad cuando la pregunta es ruidosa, y reordenar los 100 mejores con los originales la recupera casi por completo. Truncar a 256 dimensiones cuesta mucho aquí porque el juguete no se entrenó con Matryoshka. Con menos ruido todo se acerca; con más, las diferencias se abren: la cuantización se mide con las preguntas más difíciles de tu conjunto dorado, no con las fáciles.</p></div></section>
+<section><h2>Por API o en tu infraestructura: costo, latencia y qué texto sale de casa</h2><div class="prose"><p>Un modelo se consume por API de un proveedor o se corre en la infraestructura de la empresa. Las diferencias reales son cuatro.</p><p><b>Qué texto sale de casa.</b> Con una API, cada fragmento que se indexa y cada pregunta viajan al proveedor. Para lo <code>interno</code> puede ser aceptable con un contrato adecuado; para lo <code>confidencial</code>, las reglas de Irene Castaño del <b>ADR 0008</b> (<i>Architecture Decision Record</i>, registro de decisión de arquitectura: el documento corto donde la plataforma anota qué decidió y por qué) lo permiten solo hacia modelos aprobados por la puerta de modelos y con contrato sin retención; y lo <code>restringido</code> ni siquiera entra al índice. Un modelo propio no mueve ningún dato. Esto, y no un punto de exhaustividad, es lo que inclinó la balanza hacia A.</p><p><b>Costo.</b> Una API cobra por token de entrada. Para ver la escala con un precio hipotético de 0,10 USD por millón de tokens (inventado para la cuenta, no es de un proveedor): indexar 52.000 fragmentos de unos 400 tokens son 20,8 millones de tokens, es decir, 2,08 USD cada vez; y 60.000 preguntas al mes de unos 30 tokens son 1,8 millones, unos 0,18 USD. Con cualquier precio parecido, el costo de embeber no decide nada; lo que decide es qué sale de casa y qué se hace al cambiar de modelo. Un modelo propio cambia esa cuenta por infraestructura: un servidor con <b>CPU</b> (<i>central processing unit</i>, procesador) basta para un modelo chico o cuantizado, y una tarjeta gráfica (<b>GPU</b>) acelera la reindexación masiva. La biblioteca <a href="https://github.com/qdrant/fastembed" target="_blank" rel="noopener">fastembed</a>, de licencia Apache-2.0, corre modelos con ONNX (<i>Open Neural Network Exchange</i>, un formato abierto de modelos) y su motor de ejecución, en CPU sin GPU, y es un ejemplo de cómo se ejecuta uno localmente.</p><p><b>Latencia.</b> El presupuesto de la consulta (capítulo 16) asigna 30 ms al embedding de la pregunta con el modelo propio. Una API suma el viaje de red y su cola; si el proveedor tiene un mal día, la cola de la pregunta es la de tu sistema. La indexación, en cambio, no tiene prisa y tolera cualquiera de las dos.</p><p><b>Control.</b> Un modelo propio se queda fijo: no cambia sin que lo decidas. Una API puede retirar o sustituir un modelo, y entonces la decisión de reindexar la toma el proveedor. Es el punto en que <a href="https://aaramirez.github.io/modelos-de-ia/10-abiertos-cerrados-y-costo.html" target="_blank" rel="noopener">Modelos de IA</a> compara modelos abiertos y cerrados con más detalle.</p><p>La decisión de la empresa ficticia queda en una línea del ADR: modelo A, abierto y multilingüe, en casa, con B por API como alternativa documentada si algún día A deja de alcanzar.</p></div></section>
+<section><h2>Versionar el modelo: un índice por modelo y cuándo reindexar</h2><div class="prose"><p>Un vector solo se puede comparar con otro del mismo modelo. Si se cambia el modelo de la pregunta y no el de los fragmentos, no hay error: hay una búsqueda que ordena casi al azar. Y si el nuevo modelo tiene otra dimensión, la base se queja en voz alta (con pgvector, una columna <code>vector(1024)</code> rechaza un vector de 768); el peor caso es el silencioso, dos modelos con la misma dimensión, que la base acepta sin chistar.</p><p>La regla es <b>un índice por modelo</b>, con los metadatos que lo describen, y la consulta lee de ahí con qué modelo debe embeber:</p></div><figure class="fig fig-flujo" id="06-diagrama-4"><div class="lienzo"><svg viewBox="0 0 400 438" role="img" aria-label="Un índice por modelo con una vista. Arriba, la vista knowledge_main, el nombre lógico knowledge-main, apunta a la tabla chunks_v1. A la izquierda, chunks_v1, construida con el modelo A, versión de abril de 2027, de 1.024 dimensiones, que atiende hoy. A la derecha, chunks_v2, en construcción con otro modelo. La consulta lee el modelo desde los metadatos de la tabla. Los pasos para cambiar: construir chunks_v2 al lado, evaluar contra el conjunto dorado y, si no empeora, mover la vista; después se borra chunks_v1.">
+<defs><marker id="c06d4-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="10" y="20" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="start">UN ÍNDICE POR MODELO, Y UNA VISTA QUE DECIDE</text>
+<text x="10" y="34" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="start">CUÁL SE CONSULTA</text>
+<rect x="80" y="52" width="240" height="52" rx="8" class="c-apl"/>
+<text x="200" y="74" class="t t-s t-b" style="font-size:13px" text-anchor="middle">vista knowledge_main</text>
+<text x="200" y="94" class="t t-s" style="font-size:12px" text-anchor="middle">nombre lógico: knowledge-main</text>
+<path d="M160 104L100 138" class="ln" style="stroke-width:1.6" marker-end="url(#c06d4-m)"/>
+<path d="M240 104L300 138" class="ln ln-d" style="stroke-width:1.6" marker-end="url(#c06d4-m)"/>
+<text x="284" y="116" class="t t-s t-m" style="font-size:11px" text-anchor="start">se mueve al final</text>
+<rect x="10" y="138" width="185" height="102" rx="8" class="c-enl"/>
+<text x="102.5" y="161" class="t t-s t-b" style="font-size:13px" text-anchor="middle">chunks_v1</text>
+<text x="102.5" y="181" class="t t-s" style="font-size:12px" text-anchor="middle">modelo A · versión 2027-04</text>
+<text x="102.5" y="197" class="t t-s" style="font-size:12px" text-anchor="middle">dimensión 1.024 · 52.000</text>
+<text x="102.5" y="213" class="t t-s" style="font-size:12px" text-anchor="middle">vectores</text>
+<text x="102.5" y="229" class="t t-s" style="font-size:12px" text-anchor="middle">atiende las consultas</text>
+<rect x="205" y="138" width="185" height="102" rx="8" class="caja" style="stroke-dasharray:5 4"/>
+<text x="297.5" y="161" class="t t-s t-b" style="font-size:13px" text-anchor="middle">chunks_v2</text>
+<text x="297.5" y="181" class="t t-s" style="font-size:12px" text-anchor="middle">modelo nuevo · otra versión</text>
+<text x="297.5" y="197" class="t t-s" style="font-size:12px" text-anchor="middle">otra dimensión · en</text>
+<text x="297.5" y="213" class="t t-s" style="font-size:12px" text-anchor="middle">construcción</text>
+<text x="297.5" y="229" class="t t-s" style="font-size:12px" text-anchor="middle">no recibe consultas todavía</text>
+<rect x="10" y="254" width="380" height="100" rx="8" class="caja"/>
+<text x="200" y="276" class="t t-s t-b" style="font-size:14px" text-anchor="middle">Para cambiar de modelo</text>
+<text x="200" y="296" class="t t-s" style="font-size:12px" text-anchor="middle">1 · construir chunks_v2 al lado</text>
+<text x="200" y="312" class="t t-s" style="font-size:12px" text-anchor="middle">2 · evaluar con el conjunto dorado</text>
+<text x="200" y="328" class="t t-s" style="font-size:12px" text-anchor="middle">3 · mover la vista</text>
+<text x="200" y="344" class="t t-s" style="font-size:12px" text-anchor="middle">4 · borrar chunks_v1 después</text>
+<rect x="10" y="364" width="380" height="64" rx="8" class="caja" style="stroke-dasharray:5 4"/>
+<text x="200" y="386" class="t t-s" style="font-size:12px" text-anchor="middle">La consulta lee «modelo» y «dimensión» de los metadatos de</text>
+<text x="200" y="402" class="t t-s" style="font-size:12px" text-anchor="middle">la tabla a la que apunta la vista.</text>
+<text x="200" y="418" class="t t-s" style="font-size:12px" text-anchor="middle">Nunca se mezclan vectores de dos modelos en la misma tabla.</text>
+</svg></div><figcaption><b>Un índice por modelo, y una vista que decide cuál se consulta.</b> La tabla <code>chunks_v1</code> se construyó con el modelo A, de 1.024 dimensiones, y atiende hoy. La tabla <code>chunks_v2</code> se construye al lado con otro modelo. La vista <code>knowledge_main</code>, el nombre lógico <code>knowledge-main</code> del índice, apunta a la primera. Para cambiar: construir <code>chunks_v2</code>, evaluarla con el conjunto dorado y, si no empeora nada, mover la vista; recién entonces se borra <code>chunks_v1</code>. La consulta lee el modelo y la dimensión de los metadatos de la tabla a la que apunta la vista.</figcaption></figure><div class="prose"><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">indice:</span>
+<span class="ln">  nombre_logico: knowledge-main</span>
+<span class="ln">  vista: knowledge_main</span>
+<span class="ln">  destino: chunks_v1</span>
+<span class="ln">  modelo_embeddings: modelo-a</span>
+<span class="ln">  version_modelo: "2027-04"</span>
+<span class="ln">  dimension: 1024</span>
+<span class="ln">  normalizado: true</span>
+<span class="ln">  prefijo_pregunta: ""</span>
+<span class="ln">  particion: v1-encabezados-300</span>
+<span class="ln">  fragmentos: 52000</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Es un formato propuesto, no un estándar. Cada campo cierra un error silencioso: <code>normalizado</code> y <code>prefijo_pregunta</code> si el cliente cambia, <code>particion</code> porque cambiarla también obliga a recalcular, y <code>version_modelo</code> porque un proveedor puede actualizar el mismo nombre. La consulta compara esos campos con su configuración al arrancar y se niega a iniciar si no coinciden.</p><p><b>Cuándo se reindexa.</b> Siempre que cambie algo de lo que genera los vectores: el modelo o su versión, la dimensión, la normalización, los prefijos, la partición (capítulo 5) o el texto que se embebe (por ejemplo, al agregar contexto a cada fragmento). Reindexar significa volver a calcular los 52.000 vectores; cómo se hace sin cortar el servicio, con índice azul y verde, es del <a href="https://aaramirez.github.io/rag-en-produccion/08-indice-vivo.html" target="_blank" rel="noopener">capítulo 8</a>. Y como el texto de los fragmentos vive en una tabla propia (capítulo 7), reindexar no exige volver a procesar los documentos originales.</p></div></section>
+<section><h2>Embeddings densos y dispersos (<i>sparse</i>): dos maneras de representar un texto</h2><div class="prose"><p>Todo lo anterior habla de <b>embeddings densos</b> (<i>dense embeddings</i>): vectores cortos, de cientos de dimensiones, donde todas las casillas tienen un valor y ninguna significa una palabra. Existe otra representación, la de los <b>embeddings dispersos</b> (<i>sparse embeddings</i>): un vector con una casilla por cada palabra del vocabulario, casi todas en cero y unas pocas con un peso. Mira la figura.</p></div><figure class="fig fig-comparacion" id="06-diagrama-5"><div class="lienzo"><svg viewBox="0 0 400 432" role="img" aria-label="El mismo texto en dos representaciones. El texto es el código E-214 y su explicación. A la izquierda, la representación dispersa: un vector con una casilla por palabra del vocabulario, casi todas en cero y unas pocas con valor, como e-214, sincronía y red. A la derecha, la representación densa: un vector corto en que todas las casillas tienen valor y ninguna significa una palabra. La dispersa encuentra el código exacto; la densa encuentra frases con el mismo sentido aunque no compartan palabras.">
+<defs><marker id="c06d5-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="10" y="20" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="start">DISPERSO Y DENSO: DOS MANERAS DE REPRESENTAR</text>
+<text x="10" y="34" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="start">EL MISMO TEXTO</text>
+<rect x="10" y="52" width="380" height="40" rx="8" class="d-sis"/>
+<text x="200" y="70" class="t t-s" style="font-size:12px" text-anchor="middle">E-214: sin sincronía con la red; revisar el cable de</text>
+<text x="200" y="86" class="t t-s" style="font-size:12px" text-anchor="middle">entrada…</text>
+<path d="M105 92L105 116" class="ln" style="stroke-width:1.6" marker-end="url(#c06d5-m)"/>
+<path d="M295 92L295 116" class="ln" style="stroke-width:1.6" marker-end="url(#c06d5-m)"/>
+<text x="10" y="124" class="t t-s t-b k-oper" style="font-size:11px" text-anchor="start">DISPERSO (una casilla por</text>
+<text x="10" y="138" class="t t-s t-b k-oper" style="font-size:11px" text-anchor="start">palabra)</text>
+<text x="205" y="124" class="t t-s t-b k-tra" style="font-size:11px" text-anchor="start">DENSO (pocas casillas, todas</text>
+<text x="205" y="138" class="t t-s t-b k-tra" style="font-size:11px" text-anchor="start">con valor)</text>
+<rect x="12" y="160" width="32" height="30" rx="4" class="caja"/>
+<text x="28" y="180" class="t t-xs t-mono t-m" style="font-size:11px" text-anchor="middle">0</text>
+<rect x="48" y="160" width="32" height="30" rx="4" class="c-red"/>
+<text x="64" y="180" class="t t-xs t-mono" style="font-size:11px" text-anchor="middle">0,4</text>
+<rect x="84" y="160" width="32" height="30" rx="4" class="caja"/>
+<text x="100" y="180" class="t t-xs t-mono t-m" style="font-size:11px" text-anchor="middle">0</text>
+<rect x="120" y="160" width="32" height="30" rx="4" class="caja"/>
+<text x="136" y="180" class="t t-xs t-mono t-m" style="font-size:11px" text-anchor="middle">0</text>
+<rect x="156" y="160" width="32" height="30" rx="4" class="c-red"/>
+<text x="172" y="180" class="t t-xs t-mono" style="font-size:11px" text-anchor="middle">0,3</text>
+<rect x="12" y="194" width="32" height="30" rx="4" class="c-red"/>
+<text x="28" y="214" class="t t-xs t-mono" style="font-size:11px" text-anchor="middle">0,5</text>
+<rect x="48" y="194" width="32" height="30" rx="4" class="caja"/>
+<text x="64" y="214" class="t t-xs t-mono t-m" style="font-size:11px" text-anchor="middle">0</text>
+<rect x="84" y="194" width="32" height="30" rx="4" class="caja"/>
+<text x="100" y="214" class="t t-xs t-mono t-m" style="font-size:11px" text-anchor="middle">0</text>
+<rect x="120" y="194" width="32" height="30" rx="4" class="c-red"/>
+<text x="136" y="214" class="t t-xs t-mono" style="font-size:11px" text-anchor="middle">0,2</text>
+<rect x="156" y="194" width="32" height="30" rx="4" class="caja"/>
+<text x="172" y="214" class="t t-xs t-mono t-m" style="font-size:11px" text-anchor="middle">0</text>
+<rect x="207" y="160" width="56" height="30" rx="4" class="c-tra"/>
+<text x="235" y="180" class="t t-xs t-mono" style="font-size:12px" text-anchor="middle">0,8</text>
+<rect x="267" y="160" width="56" height="30" rx="4" class="c-tra"/>
+<text x="295" y="180" class="t t-xs t-mono" style="font-size:12px" text-anchor="middle">-0,2</text>
+<rect x="327" y="160" width="56" height="30" rx="4" class="c-tra"/>
+<text x="355" y="180" class="t t-xs t-mono" style="font-size:12px" text-anchor="middle">0,4</text>
+<rect x="207" y="194" width="56" height="30" rx="4" class="c-tra"/>
+<text x="235" y="214" class="t t-xs t-mono" style="font-size:12px" text-anchor="middle">0,6</text>
+<rect x="267" y="194" width="56" height="30" rx="4" class="c-tra"/>
+<text x="295" y="214" class="t t-xs t-mono" style="font-size:12px" text-anchor="middle">-0,5</text>
+<rect x="327" y="194" width="56" height="30" rx="4" class="c-tra"/>
+<text x="355" y="214" class="t t-xs t-mono" style="font-size:12px" text-anchor="middle">0,1</text>
+<text x="10" y="240" class="t t-s t-m" style="font-size:11px" text-anchor="start">109 casillas en el ejemplo, 12</text>
+<text x="10" y="254" class="t t-s t-m" style="font-size:11px" text-anchor="start">con valor</text>
+<text x="205" y="240" class="t t-s t-m" style="font-size:11px" text-anchor="start">6 casillas en el ejemplo; en un</text>
+<text x="205" y="254" class="t t-s t-m" style="font-size:11px" text-anchor="start">modelo real, 1.024</text>
+<rect x="10" y="278" width="185" height="120" rx="8" class="caja"/>
+<text x="102.5" y="300" class="t t-s t-b" style="font-size:13px" text-anchor="middle">Encuentra el código</text>
+<text x="102.5" y="320" class="t t-s t-b" style="font-size:13px" text-anchor="middle">exacto</text>
+<text x="102.5" y="340" class="t t-s" style="font-size:12px" text-anchor="middle">«E-214», «NC»,</text>
+<text x="102.5" y="356" class="t t-s" style="font-size:12px" text-anchor="middle">«FAC-2027-004512»</text>
+<text x="102.5" y="372" class="t t-s" style="font-size:12px" text-anchor="middle">No sabe que «devolver</text>
+<text x="102.5" y="388" class="t t-s" style="font-size:12px" text-anchor="middle">dinero» es «reembolso»</text>
+<rect x="205" y="278" width="185" height="120" rx="8" class="caja"/>
+<text x="297.5" y="310" class="t t-s t-b" style="font-size:13px" text-anchor="middle">Encuentra el sentido</text>
+<text x="297.5" y="330" class="t t-s" style="font-size:12px" text-anchor="middle">«devolver dinero» ≈</text>
+<text x="297.5" y="346" class="t t-s" style="font-size:12px" text-anchor="middle">«reembolso»</text>
+<text x="297.5" y="362" class="t t-s" style="font-size:12px" text-anchor="middle">Puede confundir E-214 con</text>
+<text x="297.5" y="378" class="t t-s" style="font-size:12px" text-anchor="middle">E-118</text>
+<text x="200" y="410" class="t t-s t-m" style="font-size:12px" text-anchor="middle">Un RAG de producción usa las dos y las fusiona (capítulo 9).</text>
+</svg></div><figcaption><b>Disperso y denso: dos maneras de representar el mismo texto.</b> El texto es el código E-214 con su explicación. A la izquierda, el vector disperso: una casilla por palabra del vocabulario, casi todas en cero y unas pocas con peso (e-214, sincronía, red). A la derecha, el vector denso: pocas casillas, todas con valor, que no significan palabras. El disperso encuentra el código exacto y no sabe que «devolver dinero» es «reembolso»; el denso encuentra el sentido y puede confundir E-214 con E-118.</figcaption></figure><div class="prose"><p>El ejemplo clásico del disperso es <b>TF-IDF</b> (<i>term frequency, inverse document frequency</i>, frecuencia de término por frecuencia inversa de documento): cada palabra pesa más cuanto más aparece en el fragmento y menos en el resto del corpus. Su pariente más usado en búsqueda es <b>BM25</b> (<i>Best Matching 25</i>), que es del <a href="https://aaramirez.github.io/rag-en-produccion/09-busqueda-hibrida.html" target="_blank" rel="noopener">capítulo 9</a>. Hay también dispersos <b>aprendidos</b>, en los que una red decide qué palabras pesan y agrega palabras relacionadas que no estaban en el texto: SPLADE (<a href="https://arxiv.org/abs/2107.05720" target="_blank" rel="noopener">arXiv 2107.05720</a>) es el más citado, y BGE-M3 produce vectores densos y dispersos con el mismo modelo.</p><p>La diferencia práctica es cuándo gana cada uno. El disperso gana cuando la pregunta contiene un identificador exacto: E-214, <code>FAC-2027-004512</code>, «NC». El denso gana cuando la pregunta usa otras palabras que el documento. Las bases vectoriales ya guardan los dos: pgvector tiene el tipo <code>sparsevec</code> (se indexa hasta 1.000 valores distintos de cero por vector) y Qdrant guarda vectores dispersos, que describe como vectores con muchos ceros guardados en un formato especial. Cómo se combinan los dos es el tema del capítulo 9; aquí se ve la diferencia.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Disperso y denso sobre el mismo minicorpus</h3></div><p>Vas a construir las dos representaciones con scikit-learn: TF-IDF (disperso) y una compresión a 6 dimensiones con SVD (<i>singular value decomposition</i>, descomposición en valores singulares), el <b>análisis semántico latente</b> (<i>latent semantic analysis</i>, LSA), que es un modelo denso clásico y diminuto entrenado con el propio corpus. No es un modelo neuronal ni se usaría en producción; sirve para ver el contraste sin descargar nada. Usa el mismo entorno de la práctica anterior y guarda este programa como <code>denso_y_disperso.py</code>:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">"""Representacion dispersa (TF-IDF) y densa (LSA, de juguete) del mismo minicorpus: que encuentra cada una."""</span>
+<span class="ln">import numpy as np</span>
+<span class="ln">from sklearn.decomposition import TruncatedSVD</span>
+<span class="ln">from sklearn.feature_extraction.text import TfidfVectorizer</span>
+<span class="ln"></span>
+<span class="ln">FRAGMENTOS = {</span>
+<span class="ln">    "POL-FIN-012 v4": "El centro de atención aprueba reembolsos por cobro duplicado de hasta 100 USD con el motivo registrado. Para pequeños comercios, el reembolso se hace como nota de crédito (NC) en la factura siguiente.",</span>
+<span class="ln">    "POL-FIN-013": "Los reembolsos de más de 100 USD requieren aprobación de finanzas, el comprobante y, por encima de 1.000 USD, la firma de la jefatura de finanzas.",</span>
+<span class="ln">    "POL-FIN-020": "Cargos por reconexión: Hogar básico 5 USD, Hogar plus 5 USD, Comercio 12 USD. Plazo de reconexión: 24 horas después del pago.",</span>
+<span class="ln">    "MAN-AT-021": "Ante un reclamo por cobro duplicado abre un ticket y explica a la clienta el plazo de la devolución de su dinero.",</span>
+<span class="ln">    "MAN-AT-030 (relleno)": "La devolución del dinero, también llamada reembolso, se acredita en la cuenta de la clienta cuando finanzas confirma el comprobante.",</span>
+<span class="ln">    "MAN-TEC-044": "E-214: sin sincronía con la red; revisar el cable de entrada y reiniciar el equipo. Si persiste, abrir una orden de trabajo.",</span>
+<span class="ln">    "MAN-TEC-044 (E-210)": "E-210: equipo sin energía; revisar el cargador y la toma de corriente.",</span>
+<span class="ln">    "MAN-TEC-046 (relleno)": "E-118: la luz de la red parpadea; revisar el cable y la conexión del conector, y reiniciar el equipo.",</span>
+<span class="ln">    "FIN-CIE-003": "El cierre contable mensual concilia las facturas, las notas de crédito y los reembolsos antes del día 5.",</span>
+<span class="ln">    "ARQ-007": "El portal de clientes usa un servicio de facturación y un servicio de tickets; la autenticación pasa por el proveedor de identidad.",</span>
+<span class="ln">    "MAN-AT-040 (relleno)": "Guía para cambiar la contraseña del portal y recuperar el acceso a la cuenta de un cliente.",</span>
+<span class="ln">    "MAN-TEC-050 (relleno)": "Procedimiento de instalación: verifica la señal, conecta el equipo y registra la orden de trabajo.",</span>
+<span class="ln">}</span>
+<span class="ln">PREGUNTAS = [</span>
+<span class="ln">    "¿Hasta qué monto puedo aprobar un reembolso por cobro duplicado?",</span>
+<span class="ln">    "¿Qué significa el error E-214?",</span>
+<span class="ln">    "¿Qué es una NC?",</span>
+<span class="ln">    "cómo devuelvo el dinero de un cobro doble a la clienta",</span>
+<span class="ln">]</span>
+<span class="ln">ids = list(FRAGMENTOS)</span>
+<span class="ln">textos = list(FRAGMENTOS.values())</span>
+<span class="ln"></span>
+<span class="ln"># Disperso: una dimension por palabra (token). Casi todo es cero; solo cuentan las palabras que aparecen.</span>
+<span class="ln">PALABRAS_VACIAS = ["a", "al", "el", "la", "las", "los", "un", "una", "de", "del", "en", "es", "que", "y", "o", "para", "por", "con", "su", "se", "le", "como", "hasta", "puedo", "si", "no", "me", "mi"]</span>
+<span class="ln">disperso = TfidfVectorizer(strip_accents="unicode", lowercase=True, token_pattern=r"(?u)\b[\w-]+\b", stop_words=[w for w in PALABRAS_VACIAS])</span>
+<span class="ln">D = disperso.fit_transform(textos)</span>
+<span class="ln">print(f"Disperso: {D.shape[1]} dimensiones por fragmento, {D.nnz / D.shape[0]:.0f} con valor distinto de cero en promedio")</span>
+<span class="ln"></span>
+<span class="ln"># Denso: se comprime ese espacio a 6 dimensiones con SVD (analisis semantico latente). Es un modelo clasico y</span>
+<span class="ln"># diminuto, entrenado con este mismo corpus: sirve para ver la idea, no para producir.</span>
+<span class="ln">svd = TruncatedSVD(n_components=6, random_state=0)</span>
+<span class="ln">E = svd.fit_transform(D)</span>
+<span class="ln">E /= np.linalg.norm(E, axis=1, keepdims=True) + 1e-9</span>
+<span class="ln">print(f"Denso   : {E.shape[1]} dimensiones por fragmento, todas con valor\n")</span>
+<span class="ln"></span>
+<span class="ln">for p in PREGUNTAS:</span>
+<span class="ln">    qd = disperso.transform([p])</span>
+<span class="ln">    sd = (D @ qd.T).toarray().ravel()</span>
+<span class="ln">    qe = svd.transform(qd)</span>
+<span class="ln">    qe /= np.linalg.norm(qe) + 1e-9</span>
+<span class="ln">    se = E @ qe.ravel()</span>
+<span class="ln">    print(f"Pregunta: {p}")</span>
+<span class="ln">    for nombre, s in (("disperso", sd), ("denso   ", se)):</span>
+<span class="ln">        top = np.argsort(-s)[:2]</span>
+<span class="ln">        print(f"  {nombre}: " + " | ".join(f"{ids[i]} ({s[i]:.2f})" for i in top))</span>
+<span class="ln">    print()</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 52 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><div class="cmd-l"><code>python denso_y_disperso.py</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>python3 denso_y_disperso.py</code><button type="button" class="copiar">Copiar</button></div></div></div><p>La salida en esta máquina:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">Disperso: 109 dimensiones por fragmento, 12 con valor distinto de cero en promedio</span>
+<span class="ln">Denso   : 6 dimensiones por fragmento, todas con valor</span>
+<span class="ln"></span>
+<span class="ln">Pregunta: ¿Hasta qué monto puedo aprobar un reembolso por cobro duplicado?</span>
+<span class="ln">  disperso: POL-FIN-012 v4 (0.36) | MAN-AT-021 (0.32)</span>
+<span class="ln">  denso   : MAN-AT-021 (0.96) | POL-FIN-012 v4 (0.76)</span>
+<span class="ln"></span>
+<span class="ln">Pregunta: ¿Qué significa el error E-214?</span>
+<span class="ln">  disperso: MAN-TEC-044 (0.31) | POL-FIN-012 v4 (0.00)</span>
+<span class="ln">  denso   : MAN-TEC-044 (1.00) | MAN-TEC-046 (relleno) (0.87)</span>
+<span class="ln"></span>
+<span class="ln">Pregunta: ¿Qué es una NC?</span>
+<span class="ln">  disperso: POL-FIN-012 v4 (0.24) | POL-FIN-013 (0.00)</span>
+<span class="ln">  denso   : POL-FIN-012 v4 (0.98) | FIN-CIE-003 (0.86)</span>
+<span class="ln"></span>
+<span class="ln">Pregunta: cómo devuelvo el dinero de un cobro doble a la clienta</span>
+<span class="ln">  disperso: MAN-AT-021 (0.48) | MAN-AT-030 (relleno) (0.31)</span>
+<span class="ln">  denso   : MAN-AT-021 (0.99) | MAN-AT-030 (relleno) (0.83)</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><ol class="steps"><li><span>Mira la pregunta del error E-214: los dos devuelven primero la fila correcta, pero el disperso deja al segundo en 0,00 y el denso deja a otro código de error (E-118) a solo 0,13 de distancia: si un modelo real los confundiera, el primer lugar sería el equivocado.</span></li><li><span>Mira Q-001: el disperso prefiere <code>POL-FIN-012 v4</code> y el denso, <code>MAN-AT-021</code>. Los dos son razonables; no coinciden.</span></li><li><span>Agrega al corpus un fragmento nuevo con otro código de error y mira cómo cambia el segundo lugar del denso.</span></li></ol><p><b>Qué observar:</b> el disperso trata E-214 como una palabra exacta, que casi no aparece en otros fragmentos, y por eso la encuentra; el denso (6 números por fragmento) pone los códigos de error en una misma zona, y por eso el segundo lugar, otro código, queda cerca del primero (1,00 contra 0,87). Para preguntas con sentido (Q-001), los dos traen fragmentos útiles, pero ordenan distinto. En este LSA de 12 fragmentos el denso no muestra una ventaja nítida con los sinónimos: el corpus es demasiado chico para aprender esa relación. Esa ventaja es la razón de ser de un modelo real entrenado con millones de textos, y por eso se usan las dos representaciones juntas.</p></div><div class="ml"><b>En la práctica</b><p><b>La tabla que cerró la discusión.</b> Adrián presentó los tres candidatos sin nombres, con el recall@5 de cada uno y el intervalo de ruido. Rubén anotó en el ADR 0008, que ya había fijado «modelo abierto multilingüe en casa», que el candidato concreto era A por dos razones: no saca texto de la casa y está dentro del ruido de B. Valeria Quintero preguntó qué pasaba si A dejaba de alcanzar y Rubén contestó con el campo <code>modelo_embeddings</code> del índice: «lo cambiamos con otra tabla al lado y la vista». Esa semana Adrián agregó al conjunto dorado las preguntas que mezclan idiomas, y el número que había que mirar dejó de ser el promedio y pasó a ser el recall@5 por tipo de pregunta.</p></div></section>
+<section><h2>La práctica recomendada</h2><div class="prose"><p>La práctica recomendada: <b>El mejor modelo de embeddings es el que gana en tus preguntas y corre donde tus datos pueden ir.</b></p><p>Compara dos o tres candidatos con la misma partición y tu conjunto dorado, desempata con los requisitos de datos y no con un punto de diferencia, guarda el modelo, su versión y su dimensión junto al índice, y trata cualquier cambio de lo que genera los vectores como una reindexación.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿Por qué MTEB no reemplaza al conjunto dorado?</summary><p>Promedia tareas que no son las tuyas, sus conjuntos son públicos y no mide tus códigos, siglas ni tablas. Sirve para la lista corta; la decisión se toma con las preguntas de la empresa.</p></details><details><summary>Los candidatos A y B tienen 0,66 y 0,68 de recall@5 en 100 preguntas. ¿Cuál es mejor?</summary><p>No se puede decir: el error estándar con 100 preguntas es de unos 4,7 puntos y 2 puntos están dentro del ruido. Desempatan los requisitos, como que el texto no salga de casa.</p></details><details><summary>¿Cuánto ocupan 52.000 vectores de 1.024 dimensiones en float32, int8 y binario?</summary><p>213 MB, 53 MB y 6,7 MB (sin el grafo del índice).</p></details><details><summary>¿Por qué un modelo no entrenado con Matryoshka no se debe cortar a menos dimensiones?</summary><p>Sus primeras dimensiones no están entrenadas para valer por sí solas, así que la calidad cae mucho más que en un modelo Matryoshka; y el vector cortado hay que volver a normalizarlo.</p></details><details><summary>¿Qué pasa si la pregunta se embebe con un modelo y los fragmentos con otro de la misma dimensión?</summary><p>No hay error: la base acepta los vectores y la búsqueda ordena casi al azar. Por eso el índice guarda su modelo y la consulta lo comprueba.</p></details><details><summary>¿Cuándo gana un vector disperso y cuándo uno denso?</summary><p>El disperso gana cuando la pregunta trae un identificador exacto (E-214, un número de factura, una sigla); el denso, cuando la pregunta usa otras palabras que el documento.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Cómo se entrena un modelo de embeddings con una pérdida contrastiva y qué papel tienen los pares «pregunta, fragmento» y los ejemplos negativos difíciles?<small>Pista: busca «contrastive learning embeddings hard negatives».</small></li><li>¿Por qué con vectores normalizados el coseno y el producto punto ordenan igual, y qué medida de distancia espera el índice que creaste?<small>Pista: busca «cosine similarity dot product normalized vectors».</small></li><li>¿Cómo elige la cuantización escalar los límites del rango (por ejemplo, un cuantil) para convertir float32 en int8?<small>Pista: busca «scalar quantization int8 quantile Qdrant».</small></li><li>¿Qué son los embeddings de varios vectores por texto (<i>late interaction</i>, como los de ColBERT) y en qué se diferencian de uno denso?<small>Pista: busca «ColBERT late interaction multi-vector».</small></li><li>¿Qué papel tiene la regularización de dispersidad en un modelo como SPLADE y qué pasa con el tamaño del índice si se afloja?<small>Pista: busca «SPLADE sparsity regularization».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://aaramirez.github.io/modelos-de-ia/02-embeddings.html" target="_blank" rel="noopener">Modelos de IA: embeddings <small>qué es un embedding por dentro</small></a><a class="vid" href="https://arxiv.org/abs/2210.07316" target="_blank" rel="noopener">MTEB: Massive Text Embedding Benchmark <small>el artículo que propone el banco de pruebas, en inglés</small></a><a class="vid" href="https://arxiv.org/abs/2205.13147" target="_blank" rel="noopener">Matryoshka Representation Learning <small>embeddings que se pueden acortar, en inglés</small></a><a class="vid" href="https://huggingface.co/BAAI/bge-m3" target="_blank" rel="noopener">BGE-M3 <small>ejemplo de modelo multilingüe con vectores densos y dispersos, en inglés</small></a><a class="vid" href="https://qdrant.tech/documentation/guides/quantization/" target="_blank" rel="noopener">Qdrant: cuantización <small>escalar, binaria y de producto, en inglés</small></a><a class="vid" href="https://github.com/pgvector/pgvector" target="_blank" rel="noopener">pgvector <small>tipos halfvec, bit y sparsevec, en inglés</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+  const raiz=document.querySelector('[id="06-lab-1"]');
+  const $=s=>raiz.querySelector(s);
+  const NS='http://www.w3.org/2000/svg';
+  const F=[
+    {id:'POL-FIN-012 v4',x:24,y:70,v:1,t:'reembolsos'},
+    {id:'POL-FIN-012 v3',x:27,y:66,v:0,t:'reembolsos'},
+    {id:'POL-FIN-013',x:13,y:82,v:1,t:'reembolsos'},
+    {id:'MAN-AT-021',x:34,y:84,v:1,t:'reembolsos'},
+    {id:'MAN-TEC-044 (E-214)',x:78,y:78,v:1,t:'errores'},
+    {id:'MAN-TEC-044 (E-210)',x:82,y:72,v:1,t:'errores'},
+    {id:'MAN-TEC-046 (E-118)',x:72,y:84,v:1,t:'errores'},
+    {id:'POL-FIN-020',x:58,y:27,v:1,t:'tarifas'},
+    {id:'FIN-CIE-003',x:78,y:38,v:1,t:'tarifas'},
+    {id:'ARQ-007',x:45,y:52,v:1,t:'otros'}];
+  const P={q001:[24,68],q014:[80,74],q027:[58,30]};
+  const ZONAS=[['reembolsos',24,76,22,22],['errores',77,78,18,16],['tarifas y cierre',68,32,22,17]];
+  const svg=$('#rg06l1-svg');
+  const X=v=>20+v*3.6,Y=v=>280-v*2.6;
+  const f1=n=>n.toFixed(1).replace('.',',');
+  const f2=n=>n.toFixed(2).replace('.',',');
+  function el(n,a){const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);return e;}
+  function medida(a,b,m){
+    if(m==='euc')return Math.hypot(a[0]-b[0],a[1]-b[1]);
+    const d=Math.hypot(a[0],a[1])*Math.hypot(b[0],b[1]);return d?(a[0]*b[0]+a[1]*b[1])/d:0;}
+  function pintar(){
+    const q=[+$('#rg06l1-x').value,+$('#rg06l1-y').value],m=$('#rg06l1-m').value,K=+$('#rg06l1-k').value,vig=$('#rg06l1-vig').checked;
+    $('#rg06l1-xo').textContent=q[0];$('#rg06l1-yo').textContent=q[1];
+    let L=F.map(r=>({r,s:medida(q,[r.x,r.y],m)}));
+    L.sort((a,b)=>m==='euc'?a.s-b.s:b.s-a.s);
+    const cand=L.filter(o=>!vig||o.r.v);
+    const top=cand.slice(0,K);
+    const set=new Set(top.map(o=>o.r.id));
+    svg.innerHTML='';
+    ZONAS.forEach(z=>{svg.appendChild(el('ellipse',{cx:X(z[1]),cy:Y(z[2]),rx:z[3]*3.6,ry:z[4]*2.6,class:'z'}));
+      const t=el('text',{x:X(z[1]),y:Y(z[2])-z[4]*2.6-3,'text-anchor':'middle',class:'zt'});t.textContent=z[0].toUpperCase();svg.appendChild(t);});
+    top.forEach(o=>svg.appendChild(el('line',{x1:X(q[0]),y1:Y(q[1]),x2:X(o.r.x),y2:Y(o.r.y),class:'ray'})));
+    F.forEach(r=>{
+      const excl=vig&&!r.v;
+      svg.appendChild(el('circle',{cx:X(r.x),cy:Y(r.y),r:5,class:'p'+(set.has(r.id)?' v':'')+(excl?' x':'')}));
+      const t=el('text',{x:X(r.x)+(r.x>70?-8:8),y:Y(r.y)+(r.id.indexOf('v3')>0?14:-7),'text-anchor':r.x>70?'end':'start'});t.textContent=r.id.split(' (')[0];svg.appendChild(t);});
+    const s=el('path',{d:`M${X(q[0])} ${Y(q[1])-9}l3 6 7 1-5 5 2 7-7-4-7 4 2-7-5-5 7-1z`,class:'q'});svg.appendChild(s);
+    $('#rg06l1-tb').innerHTML=top.map((o,i)=>`<tr class="${i===0?'s':''}"><td>${i+1}</td><td>${o.r.id}</td><td class="n">${m==='euc'?f1(o.s):f2(o.s)}</td><td>${o.r.t}${i===0?' · el más cercano':''}</td></tr>`).join('');
+    const a=top[0],b=top[1];
+    let msg='';
+    if(!a){msg='No hay fragmentos que devolver.';}
+    else{
+      msg=`El fragmento más cercano es ${a.r.id}.`;
+      const par=top.some(o=>o.r.id==='POL-FIN-012 v4')&&top.some(o=>o.r.id==='POL-FIN-012 v3');
+      if(par)msg+=` Las versiones 3 y 4 de la política quedan casi en el mismo punto: el vector no distingue «50 USD» de «100 USD», y el modelo recibiría las dos. Marca «solo la versión vigente» para ver cómo lo resuelve un metadato.`;
+      else if(vig&&top.some(o=>o.r.id==='POL-FIN-012 v4'))msg+=' Con el metadato de vigencia, la versión 3 sale de la búsqueda y la respuesta vuelve a ser 100 USD.';
+      else if(a.r.t==='errores'&&a.r.id.indexOf('E-214')<0)msg+=' La pregunta pedía E-214 y quedó más cerca de otro código: los vectores confunden códigos parecidos (capítulo 9).';
+      else if(a.r.t==='errores')msg+=' Acertó, pero está rodeado de otros códigos casi iguales: con un movimiento pequeño de la pregunta, ganaría otro.';
+      else msg+=` Cae en la región de «${a.r.t}»: los fragmentos de ese tema quedan juntos y por eso la búsqueda funciona.`;
+      if(m==='cos')msg+=' Con coseno solo cuenta la dirección desde el origen, no la distancia: dos puntos en la misma dirección cuentan como iguales.';
+    }
+    $('#rg06l1-out').innerHTML='<span>'+msg+'</span>';
+  }
+  function mover(e){
+    const r=svg.getBoundingClientRect();
+    const x=(e.clientX-r.left)/r.width*400,y=(e.clientY-r.top)/r.height*300;
+    $('#rg06l1-x').value=Math.max(0,Math.min(100,Math.round((x-20)/3.6)));
+    $('#rg06l1-y').value=Math.max(0,Math.min(100,Math.round((280-y)/2.6)));
+    pintar();}
+  let arr=false;
+  svg.addEventListener('pointerdown',e=>{arr=true;mover(e);});
+  svg.addEventListener('pointermove',e=>{if(arr)mover(e);});
+  window.addEventListener('pointerup',()=>{arr=false;});
+  svg.addEventListener('keydown',e=>{
+    const d={ArrowLeft:[-2,0],ArrowRight:[2,0],ArrowUp:[0,2],ArrowDown:[0,-2]}[e.key];
+    if(!d)return;e.preventDefault();
+    $('#rg06l1-x').value=Math.max(0,Math.min(100,+$('#rg06l1-x').value+d[0]));
+    $('#rg06l1-y').value=Math.max(0,Math.min(100,+$('#rg06l1-y').value+d[1]));pintar();});
+  raiz.querySelectorAll('button[data-q]').forEach(b=>b.addEventListener('click',()=>{
+    const p=P[b.dataset.q];$('#rg06l1-x').value=p[0];$('#rg06l1-y').value=p[1];pintar();}));
+  raiz.querySelectorAll('select,input').forEach(e=>{e.addEventListener('input',pintar);e.addEventListener('change',pintar);});
+  pintar();
+})();
+</script>
+<script>
+(function(){
+  const raiz=document.querySelector('[id="06-lab-2"]');
+  const $=s=>raiz.querySelector(s);
+  const nf=(n,d=0)=>{const s=Math.abs(n).toFixed(d).split('.');s[0]=s[0].replace(/\B(?=(\d{3})+(?!\d))/g,'.');return s.join(',');};
+  const BYTES={f32:4,f16:2,i8:1,b1:1/8,b1r:1/8};
+  const FD={128:.83,256:.92,512:.97,1024:1,1536:1,3072:1};
+  const FQ={f32:1,f16:1,i8:.99,b1:.80,b1r:.99};
+  const NS=[1000,5000,10000,20000,52000,100000,250000,500000,1000000];
+  function pintar(){
+    const n=NS[+$('#rg06l2-n').value];
+    $('#rg06l2-no').textContent=nf(n);
+    const d=+$('#rg06l2-d').value,q=$('#rg06l2-q').value;
+    const mb=n*d*BYTES[q]/1e6, base=n*1024*4/1e6;
+    const disco=q==='b1r'?n*d*4/1e6:0;
+    const rec=Math.min(.66*FD[d]*FQ[q],.66);
+    const mx=Math.max(mb,base,1e-9);
+    $('#rg06l2-bm').style.width=(100*mb/mx)+'%';$('#rg06l2-bb').style.width=(100*base/mx)+'%';
+    $('#rg06l2-br').style.width=(100*rec)+'%';
+    $('#rg06l2-tm').textContent=nf(mb,mb<10?1:0)+' MB';$('#rg06l2-tb').textContent=nf(base,0)+' MB';$('#rg06l2-tr').textContent=nf(rec,2);
+    let m=`${nf(n)} fragmentos de ${nf(d)} dimensiones en ${{f32:'float32',f16:'float16',i8:'int8',b1:'binario',b1r:'binario con reordenamiento'}[q]} ocupan ${nf(mb,mb<10?1:0)} MB de RAM (${nf(100*mb/base,0)} % de la base de ${nf(base,0)} MB) y rinden un recall@5 estimado de ${nf(rec,2)}.`;
+    if(q==='b1r')m+=` Los originales en float32 (${nf(disco,0)} MB) se quedan en disco y reordenan solo los candidatos.`;
+    if(d>2000&&q==='f32')m+=' Aviso: en pgvector el tipo vector solo se indexa hasta 2.000 dimensiones; con más hay que usar halfvec (hasta 4.000) o truncar.';
+    if(d>1024)m+=' Más dimensiones no son mejores por sí solas: otro modelo con más dimensiones solo ayuda si gana en tus preguntas.';
+    if(d<1024&&q!=='b1')m+=' Truncar solo funciona sin pérdida grande si el modelo se entrenó con Matryoshka; si no, la calidad cae mucho más.';
+    if(q==='b1')m+=' El binario solo, sin reordenar, pierde calidad: conviene como primer filtro.';
+    if(n===52000&&d===1024&&q==='f32')m+=' Es la cuenta del capítulo: 52.000 × 1.024 × 4 bytes = 213 MB.';
+    $('#rg06l2-out').innerHTML='<span>'+m+'</span>';
+  }
+  raiz.querySelectorAll('select,input').forEach(e=>{e.addEventListener('input',pintar);e.addEventListener('change',pintar);});
+  pintar();
+})();
+</script>
+</body>
+</html>

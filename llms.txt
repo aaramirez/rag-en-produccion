@@ -9,3 +9,31 @@ Cada página tiene su versión en Markdown (el mismo nombre con .md). El curso e
 ## Tabla de contenido
 
 - [Tabla de contenido](https://aaramirez.github.io/rag-en-produccion/temario.md)
+
+## Parte 1 · El sistema y la decisión
+
+- [01. El recorrido](https://aaramirez.github.io/rag-en-produccion/01-recorrido-de-una-pregunta.md)
+- [02. Opciones de implementación](https://aaramirez.github.io/rag-en-produccion/02-opciones-de-implementacion.md)
+- [03. Evaluar primero](https://aaramirez.github.io/rag-en-produccion/03-evaluar-primero.md)
+
+## Parte 2 · La tubería de indexación
+
+- [04. Documentos](https://aaramirez.github.io/rag-en-produccion/04-documentos.md)
+- [05. Partición](https://aaramirez.github.io/rag-en-produccion/05-particion.md)
+- [06. Embeddings](https://aaramirez.github.io/rag-en-produccion/06-embeddings.md)
+- [07. Bases vectoriales](https://aaramirez.github.io/rag-en-produccion/07-bases-vectoriales.md)
+- [08. Índice vivo](https://aaramirez.github.io/rag-en-produccion/08-indice-vivo.md)
+
+## Parte 3 · La tubería de consulta
+
+- [09. Búsqueda híbrida](https://aaramirez.github.io/rag-en-produccion/09-busqueda-hibrida.md)
+- [10. Entender la pregunta](https://aaramirez.github.io/rag-en-produccion/10-entender-la-pregunta.md)
+- [11. Responder con evidencia](https://aaramirez.github.io/rag-en-produccion/11-responder-con-evidencia.md)
+- [12. RAG agéntico y grafos](https://aaramirez.github.io/rag-en-produccion/12-rag-agentico-y-grafos.md)
+
+## Parte 4 · Seguridad, privacidad y operación
+
+- [13. Recuperación autorizada](https://aaramirez.github.io/rag-en-produccion/13-recuperacion-autorizada.md)
+- [14. Datos personales](https://aaramirez.github.io/rag-en-produccion/14-datos-personales.md)
+- [15. Ataques](https://aaramirez.github.io/rag-en-produccion/15-ataques.md)
+- [16. Operar](https://aaramirez.github.io/rag-en-produccion/16-operar-un-rag.md)

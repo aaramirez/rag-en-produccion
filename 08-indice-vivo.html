@@ -1,0 +1,601 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Índice vivo · RAG en producción · RAG en producción</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Cómo construir, asegurar y operar un sistema de generación aumentada por recuperación (RAG) que responde con los documentos de la empresa: las opciones de implementación (servicio administrado, plataforma abierta, framework o a la medida), la evaluación primero, la tubería de indexación (documentos, partición, embeddings, base vectorial, frescura), la tubería de consulta (búsqueda híbrida, reordenamiento, reescritura, citas, RAG agéntico y GraphRAG) y la seguridad y la privacidad de punta a punta: permisos, datos personales, borrado, ataques y operación.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="indice-vivo">
+<header class="topbar"><a class="brand" href="index.html">RAG en <b>producción</b></a><span class="eyebrow">Curso visual e interactivo · Datos e inteligencia artificial</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 08 DE 16</span><h1>Mantener el índice vivo: cambios, versiones, borrado y reindexación</h1><p class="lede">Un índice que se armó una vez es una fotografía: al día siguiente ya miente. Este capítulo lo convierte en algo que sigue a sus documentos: detecta qué cambió, no deja que la política vieja siga respondiendo, se reconstruye sin cortar el servicio y borra de verdad cuando hace falta.</p><p class="descargas"><a href="08-indice-vivo.md" download>Descargar en Markdown (.md)</a><a href="curso-completo.md" download>El curso completo (.md)</a></p></header>
+<section><h2>Documentos que cambian: detectar altas, cambios y bajas</h2><div class="prose"><p>El lunes 26 de abril de 2027, tres días después de que Valeria Quintero aprobara el ADR 0009 (registro de decisión de arquitectura, <i>architecture decision record</i>: el índice vive en el PostgreSQL de la plataforma, con pgvector), Celia Bastidas le escribió a Rubén Aldana: había corregido una guía de <code>kb-manuales-atencion</code> y quería saber cuándo se enteraría el asistente. Rubén contestó con honestidad: «hoy, nunca». Ese es el estado de un prototipo. El del 1 de marzo respondió «50 USD» porque nadie había decidido qué hacer con la versión vieja de la política de reembolsos, y la ingesta de aquella tarde corrió una sola vez. Un RAG (<i>retrieval-augmented generation</i>, generación aumentada por recuperación) en producción tiene documentos que se agregan, se corrigen y se retiran todas las semanas: el índice debe seguirlos.</p></div><div class="analogia"><b>Imagínalo así</b><p>El índice es el catálogo de una biblioteca. Si alguien cambia un libro en el estante y nadie actualiza la ficha, el catálogo manda al lector a una edición que ya no está. Si retiran el libro y la ficha queda, el lector recibe una cita a un libro que no existe. Mantener un índice vivo es la rutina del bibliotecario que compara el catálogo con el estante: qué libros llegaron, cuáles cambiaron, cuáles se fueron.</p></div><div class="prose"><p>El trabajo se llama <b>ingesta incremental</b> (<i>incremental ingestion</i>) y empieza por una pregunta: ¿cómo sabe la tubería de indexación que un documento cambió? Hay tres señales, y se combinan.</p><ul><li><b>Metadatos de la fuente: fecha de modificación, <code>ETag</code> o número de versión.</b> Barata: se lee en el listado, sin descargar el archivo. Su límite: una fecha cambia aunque el texto no (guardar sin editar) y algunas fuentes no la actualizan al mover un archivo.</li><li><b>Huella</b> (<i>hash</i>) <b>del contenido.</b> Se calcula con SHA-256 (<i>Secure Hash Algorithm</i>, algoritmo de huella de 256 bits) sobre el texto extraído y normalizado: convierte cualquier texto en un código fijo de 64 caracteres, y un cambio de una letra da otro código. Dice si el texto realmente cambió. Su límite: exige extraer el documento otra vez, así que se calcula solo si la señal barata cambió.</li><li><b>Eventos de la fuente: un aviso (<i>webhook</i>) o una cola de cambios.</b> Altas y cambios casi al instante. Su límite: un aviso se puede perder, y por eso se complementa con un barrido completo periódico.</li></ul><p>Las <b>altas</b> y los <b>cambios</b> salen de esas señales. Las <b>bajas</b> (<i>deletions</i>) son más traicioneras: un documento que desaparece no avisa. Solo se descubren <b>conciliando</b> (<i>reconciliation</i>) el listado completo de la fuente contra lo que el índice recuerda. Para eso la tubería lleva un <b>manifiesto</b> (<i>manifest</i>): la tabla <code>documentos</code> del <a href="https://aaramirez.github.io/rag-en-produccion/07-bases-vectoriales.html" target="_blank" rel="noopener">capítulo 7</a>, con una fila por versión y unas columnas de control que dicen qué se indexó y con qué tubería:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">CREATE TABLE documentos (</span>
+<span class="ln">  doc_id        text,           -- identificador estable de la fuente, no la ruta</span>
+<span class="ln">  fuente        text,           -- kb-manuales-atencion, kb-politicas-finanzas...</span>
+<span class="ln">  titulo        text,</span>
+<span class="ln">  version       int,</span>
+<span class="ln">  clasificacion text,           -- interno | confidencial</span>
+<span class="ln">  grupos        text[],         -- quién puede verlo</span>
+<span class="ln">  valid_from    date,</span>
+<span class="ln">  valid_to      date,           -- NULL mientras la versión esté vigente</span>
+<span class="ln">  huella        text,           -- SHA-256 del texto extraído</span>
+<span class="ln">  -- columnas de control del manifiesto</span>
+<span class="ln">  acl_hash      text,           -- huella de los permisos, para detectarlos aparte</span>
+<span class="ln">  pipeline      text,           -- parser + partición + modelo de embeddings (ej. 'v5/part-2/emb-A')</span>
+<span class="ln">  status        text,           -- activo | reemplazado | retirado</span>
+<span class="ln">  indexed_at    timestamptz,</span>
+<span class="ln">  PRIMARY KEY (doc_id, version)</span>
+<span class="ln">);</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Tres decisiones están escondidas en esa tabla. El <code>doc_id</code> es el identificador estable que da la fuente, no la ruta del archivo: si alguien mueve <code>POL-FIN-012</code> de carpeta, no es una baja y un alta, es el mismo documento. La columna <code>pipeline</code> guarda con qué versión del extractor, de la partición y del modelo de embeddings se procesó: si cualquiera de las tres cambia, el documento está «cambiado» aunque su texto no lo esté. Y los permisos tienen su propia huella (<code>acl_hash</code>), porque un cambio de permisos no obliga a recalcular nada y se trata aparte (última sección).</p></div><figure class="fig fig-flujo" id="08-diagrama-1"><div class="lienzo"><svg viewBox="0 0 400 556" role="img" aria-label="Cómo se detectan altas, cambios y bajas. Se compara el listado de la fuente (POL-FIN-012, POL-FIN-020, MAN-AT-021, MAN-AT-130) con el manifiesto del índice (POL-FIN-012, POL-FIN-020, MAN-AT-021, MAN-TEC-060) por identificador y huella. MAN-AT-130 es un alta y se indexa; POL-FIN-012 es un cambio y se reemplaza; MAN-TEC-060 es una baja y se retira; POL-FIN-020 y MAN-AT-021 no cambiaron y no se tocan. Abajo, un freno: si las bajas pasan un umbral no se aplica nada y se avisa a una persona.">
+<defs><marker id="r08d1-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="10" y="20" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="start">DETECTAR ALTAS, CAMBIOS Y BAJAS</text>
+<rect x="10" y="38" width="185" height="70" rx="8" class="d-sis"/>
+<text x="102.5" y="61" class="t t-s t-b" style="font-size:13px" text-anchor="middle">Listado de la fuente</text>
+<text x="102.5" y="81" class="t t-s" style="font-size:12px" text-anchor="middle">POL-FIN-012, POL-FIN-020</text>
+<text x="102.5" y="97" class="t t-s" style="font-size:12px" text-anchor="middle">MAN-AT-021, MAN-AT-130</text>
+<rect x="205" y="38" width="185" height="70" rx="8" class="c-enl"/>
+<text x="297.5" y="61" class="t t-s t-b" style="font-size:13px" text-anchor="middle">Manifiesto del índice</text>
+<text x="297.5" y="81" class="t t-s" style="font-size:12px" text-anchor="middle">POL-FIN-012, POL-FIN-020</text>
+<text x="297.5" y="97" class="t t-s" style="font-size:12px" text-anchor="middle">MAN-AT-021, MAN-TEC-060</text>
+<path d="M102 108L160 136" class="ln" style="stroke-width:1.6" marker-end="url(#r08d1-m)"/>
+<path d="M297 108L240 136" class="ln" style="stroke-width:1.6" marker-end="url(#r08d1-m)"/>
+<rect x="110" y="136" width="180" height="56" rx="8" class="c-apl"/>
+<text x="200" y="160" class="t t-s t-b" style="font-size:14px" text-anchor="middle">Comparar</text>
+<text x="200" y="180" class="t t-s" style="font-size:12px" text-anchor="middle">por doc_id y por huella</text>
+<rect x="40" y="208" width="350" height="54" rx="8" class="c-tra"/>
+<text x="215" y="231" class="t t-s t-b" style="font-size:13px" text-anchor="middle">ALTA: MAN-AT-130</text>
+<text x="215" y="251" class="t t-s" style="font-size:12px" text-anchor="middle">se indexa</text>
+<rect x="40" y="270" width="350" height="54" rx="8" class="c-red"/>
+<text x="215" y="293" class="t t-s t-b" style="font-size:13px" text-anchor="middle">CAMBIO: POL-FIN-012</text>
+<text x="215" y="313" class="t t-s" style="font-size:12px" text-anchor="middle">huella distinta: se reemplaza</text>
+<rect x="40" y="332" width="350" height="54" rx="8" class="c-fis"/>
+<text x="215" y="355" class="t t-s t-b" style="font-size:13px" text-anchor="middle">BAJA: MAN-TEC-060</text>
+<text x="215" y="375" class="t t-s" style="font-size:12px" text-anchor="middle">se retira del índice</text>
+<rect x="40" y="394" width="350" height="54" rx="8" class="caja"/>
+<text x="215" y="417" class="t t-s t-b" style="font-size:13px" text-anchor="middle">SIN CAMBIO</text>
+<text x="215" y="437" class="t t-s" style="font-size:12px" text-anchor="middle">POL-FIN-020 y MAN-AT-021: no se tocan</text>
+<path d="M150 192L150 200" class="ln" style="stroke-width:1.6"/>
+<path d="M150 200L22 200" class="ln" style="stroke-width:1.6"/>
+<path d="M22 200L22 421" class="ln" style="stroke-width:1.6"/>
+<path d="M22 235L40 235" class="ln" style="stroke-width:1.6" marker-end="url(#r08d1-m)"/>
+<path d="M22 297L40 297" class="ln" style="stroke-width:1.6" marker-end="url(#r08d1-m)"/>
+<path d="M22 359L40 359" class="ln" style="stroke-width:1.6" marker-end="url(#r08d1-m)"/>
+<path d="M22 421L40 421" class="ln ln-d" style="stroke-width:1.6" marker-end="url(#r08d1-m)"/>
+<rect x="10" y="462" width="380" height="84" rx="8" class="caja" style="stroke-dasharray:5 4"/>
+<text x="200" y="484" class="t t-s t-b" style="font-size:14px" text-anchor="middle">El freno</text>
+<text x="200" y="504" class="t t-s" style="font-size:12px" text-anchor="middle">Si las bajas de una corrida superan un umbral (por ejemplo,</text>
+<text x="200" y="520" class="t t-s" style="font-size:12px" text-anchor="middle">5 %), no se aplica nada y se avisa a una persona: un listado</text>
+<text x="200" y="536" class="t t-s" style="font-size:12px" text-anchor="middle">incompleto parece una baja masiva.</text>
+</svg></div><figcaption><b>Detectar altas, cambios y bajas.</b> A la izquierda, el listado de la fuente y el manifiesto del índice. Se comparan por <code>doc_id</code>: lo que está en la fuente y no en el manifiesto es un alta; lo que está en los dos con huella distinta es un cambio; lo que está en el manifiesto y no en la fuente es una baja. Lo que no cambió no se toca. Abajo, el freno: si las bajas superan un umbral, la tubería se detiene y avisa en lugar de borrar.</figcaption></figure><div class="prose"><p>Falta un freno. Si la fuente falla a medias y devuelve un listado incompleto, la conciliación concluirá que cientos de documentos «desaparecieron» y los borrará del índice: el asistente se quedaría sin manuales por un error de red. La regla es sencilla: si las bajas de una corrida superan un umbral (por ejemplo, más del 5 % de los documentos de la fuente, un valor de ejemplo que cada equipo ajusta), la tubería no aplica nada y llama a una persona.</p></div></section>
+<section><h2>Duplicados y versiones: la política vieja que sigue respondiendo</h2><div class="prose"><p>La política de reembolsos <code>POL-FIN-012</code> tiene dos versiones. La 3 estuvo vigente del 15 de enero de 2026 al 31 de enero de 2027: «El centro de atención aprueba reembolsos por cobro duplicado de hasta 50 USD». La 4 rige desde el 1 de febrero de 2027: hasta 100 USD, con el motivo registrado, y nota de crédito en la factura siguiente para los pequeños comercios. Si el índice conserva las dos sin saber cuál manda, la pregunta Q-001 de Celia («¿hasta qué monto puedo aprobar un reembolso por cobro duplicado sin pedirle autorización a finanzas?») compite entre un fragmento de la 3 y uno de la 4, y gana el que se parezca más a la pregunta, no el que esté vigente. Eso fue lo que pasó el 1 de marzo.</p><p>Primero, los <b>duplicados</b> (<i>duplicates</i>), que son otra cosa. Un duplicado exacto (la misma política guardada en tres carpetas) se detecta con la misma huella del contenido: se indexa una vez y la fila canónica anota en qué fuentes aparece (<code>also_in</code>). Los casi duplicados (una copia con un párrafo distinto) se detectan comparando huellas de pedazos de texto (técnicas como MinHash) y se resuelven con una persona que decide cuál es la fuente de verdad: la tubería no puede saber qué copia es la oficial. Un duplicado que se cuela hace que dos fragmentos idénticos ocupen dos de los cinco lugares que llegan al modelo.</p><p>Las <b>versiones</b> (<i>versions</i>) se manejan con una de tres políticas, que dependen de si alguien necesita preguntar por el pasado:</p><ul><li><b>Reemplazar</b>: al llegar la versión nueva se borran los fragmentos de la vieja. Es lo más simple y evita la mayoría de los errores. No sirve si hay que responder «qué regla regía el 20 de enero».</li><li><b>Conservar con vigencia</b> (<i>validity period</i>): cada versión es una fila con <code>valid_from</code> y <code>valid_to</code>, y la búsqueda filtra por fecha. Lo que se consulta «hoy» ve solo la versión vigente; el auditor puede preguntar por una fecha pasada.</li><li><b>Conservar todo sin filtrar</b>: es el prototipo. Es la peor de las tres: el sistema no sabe de fechas.</li></ul><p>El filtro de vigencia es una condición más de la búsqueda, igual que el permiso del capítulo 13, y va dentro de la consulta, no después: <code>valid_from &lt;= :fecha AND (valid_to IS NULL OR :fecha &lt;= valid_to)</code>. Las columnas <code>valid_from</code> y <code>valid_to</code> se copian del documento a cada fila de <code>chunks</code>, igual que <code>clasificacion</code> y <code>grupos</code>, para filtrar sin un JOIN. Para la mayoría de los documentos de la empresa ficticia basta reemplazar; <code>POL-FIN-012</code> y las demás políticas de finanzas conservan sus versiones con vigencia, porque la auditora interna puede preguntar qué regla se aplicó a un reembolso de enero. La versión también viaja en la cita (capítulo 11): «POL-FIN-012, versión 4, sección 2».</p></div><figure class="fig fig-comparacion" id="08-diagrama-2"><div class="lienzo"><svg viewBox="0 0 400 412" role="img" aria-label="Dos versiones de la política de reembolsos POL-FIN-012 en una línea de tiempo. La versión 3, de 50 USD, rige del 15 de enero de 2026 al 31 de enero de 2027. La versión 4, de 100 USD y nota de crédito para comercios, rige desde el 1 de febrero de 2027. Una consulta sobre el 20 de enero de 2027 deja pasar solo la versión 3 y una consulta de hoy, 1 de marzo de 2027, solo la versión 4. Abajo, el filtro de vigencia en SQL.">
+<defs><marker id="r08d2-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="10" y="20" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="start">DOS VERSIONES DE POL-FIN-012, CON VIGENCIA</text>
+<rect x="40" y="40" width="210" height="44" rx="6" class="c-enl"/>
+<text x="145" y="59" class="t t-s t-b" style="font-size:12px" text-anchor="middle">Versión 3</text>
+<text x="145" y="75" class="t t-s" style="font-size:12px" text-anchor="middle">hasta 50 USD</text>
+<rect x="250" y="40" width="130" height="44" rx="6" class="c-tra"/>
+<text x="315" y="59" class="t t-s t-b" style="font-size:12px" text-anchor="middle">Versión 4</text>
+<text x="315" y="75" class="t t-s" style="font-size:12px" text-anchor="middle">100 USD</text>
+<path d="M40 108L380 108" class="ln" style="stroke-width:1.4"/>
+<path d="M40 102L40 114" class="ln" style="stroke-width:1.4"/>
+<text x="10" y="130" class="t t-s t-m" style="font-size:11px" text-anchor="start">15-1-2026</text>
+<path d="M170 102L170 114" class="ln" style="stroke-width:1.4"/>
+<text x="170" y="130" class="t t-s t-b" style="font-size:11px" text-anchor="middle">20-1-2027</text>
+<path d="M250 102L250 114" class="ln" style="stroke-width:1.4"/>
+<text x="250" y="130" class="t t-s t-m" style="font-size:11px" text-anchor="middle">1-2-2027</text>
+<path d="M335 102L335 114" class="ln" style="stroke-width:1.4"/>
+<text x="392" y="130" class="t t-s t-b" style="font-size:11px" text-anchor="end">1-3-2027 (hoy)</text>
+<path d="M170 84L170 102" class="ln ln-d" style="stroke-width:1.4"/>
+<path d="M335 84L335 102" class="ln ln-d" style="stroke-width:1.4"/>
+<path d="M170 136L100 164" class="ln ln-d" style="stroke-width:1.6" marker-end="url(#r08d2-m)"/>
+<path d="M335 136L300 164" class="ln ln-d" style="stroke-width:1.6" marker-end="url(#r08d2-m)"/>
+<rect x="10" y="164" width="185" height="108" rx="8" class="c-enl"/>
+<text x="102.5" y="188" class="t t-s t-b" style="font-size:13px" text-anchor="middle">Consulta sobre el</text>
+<text x="102.5" y="208" class="t t-s t-b" style="font-size:13px" text-anchor="middle">20-1-2027</text>
+<text x="102.5" y="228" class="t t-s" style="font-size:12px" text-anchor="middle">pasa: versión 3 (50 USD)</text>
+<text x="102.5" y="244" class="t t-s t-m" style="font-size:12px" text-anchor="middle">no pasa: versión 4, no rige</text>
+<text x="102.5" y="260" class="t t-s t-m" style="font-size:12px" text-anchor="middle">todavía</text>
+<rect x="205" y="164" width="185" height="108" rx="8" class="c-tra"/>
+<text x="297.5" y="188" class="t t-s t-b" style="font-size:13px" text-anchor="middle">Consulta de hoy,</text>
+<text x="297.5" y="208" class="t t-s t-b" style="font-size:13px" text-anchor="middle">1-3-2027</text>
+<text x="297.5" y="228" class="t t-s" style="font-size:12px" text-anchor="middle">pasa: versión 4 (100 USD)</text>
+<text x="297.5" y="244" class="t t-s t-m" style="font-size:12px" text-anchor="middle">no pasa: versión 3, ya no</text>
+<text x="297.5" y="260" class="t t-s t-m" style="font-size:12px" text-anchor="middle">rige</text>
+<rect x="10" y="286" width="380" height="116" rx="8" class="caja"/>
+<text x="200" y="308" class="t t-s t-b" style="font-size:13px" text-anchor="middle">El filtro va dentro de la consulta, no después</text>
+<text x="200" y="328" class="t t-s t-m" style="font-size:12px" text-anchor="middle">sobre las columnas de chunks:</text>
+<text x="200" y="344" class="t t-s t-mono" style="font-size:12px" text-anchor="middle">valid_from &lt;= :fecha AND</text>
+<text x="200" y="360" class="t t-s t-mono" style="font-size:12px" text-anchor="middle">(valid_to IS NULL OR :fecha &lt;= valid_to)</text>
+<text x="200" y="376" class="t t-s t-m" style="font-size:12px" text-anchor="middle">Sin él gana el fragmento más parecido a la pregunta, no el</text>
+<text x="200" y="392" class="t t-s t-m" style="font-size:12px" text-anchor="middle">vigente.</text>
+</svg></div><figcaption><b>Dos versiones de la misma política, con vigencia.</b> Una línea de tiempo con la versión 3 (del 15-01-2026 al 31-01-2027, 50 USD) y la versión 4 (desde el 1-02-2027, 100 USD y nota de crédito para comercios). Arriba, una consulta de hoy (1 de marzo de 2027): el filtro de vigencia deja pasar solo la versión 4. Abajo, una consulta sobre el 20 de enero de 2027: deja pasar solo la versión 3. Sin el filtro, ganaría el fragmento más parecido a la pregunta.</figcaption></figure><div class="lab" id="08-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>La política vieja: actualiza el documento con y sin control de versiones y mira qué responde el asistente</h3></div><p class="hint">Elige cómo se actualizó el índice y haz las tres preguntas. Con «agregar sin quitar» (el prototipo) verás que Q-001 responde 50 USD. Pasa a «reemplazar» y haz la pregunta sobre el 20 de enero: ahora acierta hoy y falla ayer. Con «vigencia y filtro» acierta las tres. ¿Qué pregunta acierta «agregar sin quitar» solo por casualidad?</p><style>
+[id="08-lab-1"] .rg08a-w{max-width:640px;width:100%}
+[id="08-lab-1"] .rg08a-t{width:100%;border-collapse:collapse;font:500 .8rem/1.3 var(--f-display)}
+[id="08-lab-1"] .rg08a-t th,[id="08-lab-1"] .rg08a-t td{padding:5px 5px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+[id="08-lab-1"] .rg08a-t th{font:700 .66rem var(--f-display);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+[id="08-lab-1"] .rg08a-t tr.top td{background:var(--accent-soft)}
+[id="08-lab-1"] .rg08a-t tr.fuera td{color:var(--muted)}
+[id="08-lab-1"] .rg08a-b{height:9px;border-radius:5px;background:var(--grid);overflow:hidden;min-width:44px}
+[id="08-lab-1"] .rg08a-b i{display:block;height:100%;background:var(--accent)}
+[id="08-lab-1"] .rg08a-e{font:700 .7rem var(--f-mono)}
+[id="08-lab-1"] .rg08a-t tr.top .rg08a-e{color:var(--accent)}
+[id="08-lab-1"] .rg08a-n{font:.74rem var(--f-mono);color:var(--muted)}
+[id="08-lab-1"] .rg08a-tabla{overflow-wrap:anywhere}
+</style>
+<div class="rg08a-w">
+<div class="ctls">
+  <div class="opciones" style="grid-template-columns:1fr">
+    <label>Cómo se actualizó el índice cuando llegó la versión 4
+      <select id="rg08a-e">
+        <option value="a">Agregar sin quitar: se agregó la versión 4 sin quitar la 3 (el prototipo)</option>
+        <option value="b">Reemplazar: se reemplazó la versión 3 por la 4 (se borraron sus fragmentos)</option>
+        <option value="c">Vigencia y filtro: se conservaron las dos con vigencia y la búsqueda filtra por fecha</option>
+        <option value="d">La ingesta de la noche todavía no corrió (solo está la versión 3)</option>
+      </select></label>
+    <label>Pregunta
+      <select id="rg08a-q">
+        <option value="1">Q-001, hoy (1-3-2027): «¿hasta qué monto puedo aprobar un reembolso por cobro duplicado sin pedirle autorización a finanzas?»</option>
+        <option value="2">Seguimiento, hoy: «¿y cómo se reembolsa a un pequeño comercio?»</option>
+        <option value="3">Auditoría: «¿hasta cuánto podía aprobar atención el 20 de enero de 2027?»</option>
+      </select></label>
+  </div>
+</div>
+<div class="rg08a-tabla"><table class="rg08a-t" aria-label="Fragmentos y su parecido con la pregunta"><thead><tr><th>Fragmento</th><th>Vigencia</th><th>Parecido</th><th>Estado</th></tr></thead><tbody id="rg08a-tb"></tbody></table></div>
+<div class="readout texto" id="rg08a-out" aria-live="polite"><span></span></div>
+<p class="hint">Ilustrativo: los vectores son de cinco números hechos a mano (reembolso, cobro duplicado, monto, comercios, motivo y comprobante) y el parecido es el coseno, calculado aquí. El asistente simulado sigue una regla fija: responde con el monto del fragmento mejor puntuado, o dice que no lo encuentra.</p>
+</div></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Detectar cambios por huella y filtrar por vigencia</h3></div><p>Vas a simular una corrida de la ingesta con el minicorpus del curso (la búsqueda usa TF-IDF, <i>term frequency-inverse document frequency</i>: frecuencia de términos por frecuencia inversa de documentos): una huella por documento contra el manifiesto, y después la pregunta Q-001 contra un índice con las dos versiones de <code>POL-FIN-012</code>, con y sin filtro de vigencia. Necesitas Python 3.10 o superior. Crea una carpeta y un entorno virtual:</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><div class="cmd-l"><code>python -m venv .venv</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>.venv\Scripts\activate</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>pip install scikit-learn</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>python3 -m venv .venv</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>source .venv/bin/activate</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>pip install scikit-learn</code><button type="button" class="copiar">Copiar</button></div></div></div><p>Guarda este programa como <code>cambios_y_versiones.py</code>:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">"""Indice vivo: detectar altas, cambios y bajas por huella, y responder con la version vigente.</span>
+<span class="ln">Solo biblioteca estandar y scikit-learn. Datos sinteticos del minicorpus del curso."""</span>
+<span class="ln">import hashlib</span>
+<span class="ln">from datetime import date</span>
+<span class="ln"></span>
+<span class="ln">from sklearn.feature_extraction.text import TfidfVectorizer</span>
+<span class="ln">from sklearn.metrics.pairwise import cosine_similarity</span>
+<span class="ln"></span>
+<span class="ln"># ---------- 1. Lo que dice la fuente hoy y lo que recuerda el indice ----------</span>
+<span class="ln">FUENTE_HOY = {</span>
+<span class="ln">    "POL-FIN-012": "El centro de atencion aprueba reembolsos por cobro duplicado de hasta 100 USD con el motivo registrado; "</span>
+<span class="ln">                   "los mayores los aprueba finanzas con el comprobante del cobro. Para pequenos comercios, el reembolso "</span>
+<span class="ln">                   "se hace como nota de credito en la factura siguiente, con el mismo tope.",</span>
+<span class="ln">    "POL-FIN-020": "Cargos por reconexion: Hogar basico 5 USD, Hogar plus 5 USD, Comercio 12 USD. Plazo: 24 h despues del pago.",</span>
+<span class="ln">    "MAN-AT-021": "Guia de atencion de reclamos: abre un ticket, explica el plazo y registra el motivo.",</span>
+<span class="ln">    "MAN-AT-130": "Guia de cierre de tickets: confirma con la clienta y cierra el ticket con la solucion aplicada.",</span>
+<span class="ln">}</span>
+<span class="ln">huella = lambda texto: hashlib.sha256(texto.encode("utf-8")).hexdigest()[:12]</span>
+<span class="ln"># El manifiesto: lo que quedo guardado la ultima vez que corrio la ingesta (id -&gt; huella).</span>
+<span class="ln">MANIFIESTO = {</span>
+<span class="ln">    "POL-FIN-012": huella("El centro de atencion aprueba reembolsos por cobro duplicado de hasta 50 USD; los mayores los aprueba finanzas."),</span>
+<span class="ln">    "POL-FIN-020": huella(FUENTE_HOY["POL-FIN-020"]),</span>
+<span class="ln">    "MAN-AT-021": huella(FUENTE_HOY["MAN-AT-021"]),</span>
+<span class="ln">    "MAN-TEC-060": huella("Procedimiento retirado de la wiki."),</span>
+<span class="ln">}</span>
+<span class="ln">altas = [d for d in FUENTE_HOY if d not in MANIFIESTO]</span>
+<span class="ln">bajas = [d for d in MANIFIESTO if d not in FUENTE_HOY]</span>
+<span class="ln">cambios = [d for d in FUENTE_HOY if d in MANIFIESTO and huella(FUENTE_HOY[d]) != MANIFIESTO[d]]</span>
+<span class="ln">sin_cambio = [d for d in FUENTE_HOY if d in MANIFIESTO and d not in cambios]</span>
+<span class="ln">print("== 1. Que cambio en la fuente")</span>
+<span class="ln">print("  altas      :", altas)</span>
+<span class="ln">print("  cambios    :", cambios)</span>
+<span class="ln">print("  bajas      :", bajas)</span>
+<span class="ln">print("  sin cambio :", sin_cambio, "(no se vuelven a procesar)")</span>
+<span class="ln"></span>
+<span class="ln"># ---------- 2. Dos versiones del mismo documento en el indice ----------</span>
+<span class="ln">FRAGMENTOS = [</span>
+<span class="ln">    # (id del fragmento, documento, version, vigente desde, vigente hasta, texto)</span>
+<span class="ln">    ("POL-FIN-012@v3#1", "POL-FIN-012", 3, date(2026, 1, 15), date(2027, 1, 31),</span>
+<span class="ln">     "Politica de reembolsos. El centro de atencion aprueba reembolsos por cobro duplicado de hasta 50 USD; "</span>
+<span class="ln">     "los mayores los aprueba finanzas."),</span>
+<span class="ln">    ("POL-FIN-012@v4#1", "POL-FIN-012", 4, date(2027, 2, 1), None,</span>
+<span class="ln">     "Politica de reembolsos. El centro de atencion aprueba reembolsos por cobro duplicado de hasta 100 USD con el "</span>
+<span class="ln">     "motivo registrado; los mayores los aprueba finanzas con el comprobante del cobro. Para pequenos comercios, "</span>
+<span class="ln">     "el reembolso se hace como nota de credito en la factura siguiente, con el mismo tope."),</span>
+<span class="ln">    ("POL-FIN-020@v1#1", "POL-FIN-020", 1, date(2026, 3, 1), None, FUENTE_HOY["POL-FIN-020"]),</span>
+<span class="ln">    ("MAN-AT-021@v2#1", "MAN-AT-021", 2, date(2026, 6, 1), None, FUENTE_HOY["MAN-AT-021"]),</span>
+<span class="ln">]</span>
+<span class="ln">PREGUNTA = "Hasta que monto puedo aprobar un reembolso por cobro duplicado sin pedirle autorizacion a finanzas?"</span>
+<span class="ln">HOY = date(2027, 3, 1)</span>
+<span class="ln"></span>
+<span class="ln">vec = TfidfVectorizer(sublinear_tf=True).fit([f[5] for f in FRAGMENTOS] + [PREGUNTA])</span>
+<span class="ln">M = vec.transform([f[5] for f in FRAGMENTOS])</span>
+<span class="ln">puntajes = cosine_similarity(vec.transform([PREGUNTA]), M)[0]</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def mejor(indices, etiqueta):</span>
+<span class="ln">    i = max(indices, key=lambda k: puntajes[k])</span>
+<span class="ln">    f = FRAGMENTOS[i]</span>
+<span class="ln">    print(f"  {etiqueta:&lt;36} -&gt; {f[0]}  (puntaje {puntajes[i]:.3f})  responde: {'50' if 'hasta 50' in f[5] else '100'} USD")</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">print("\n== 2. Q-001 con las dos versiones en el indice (hoy es", HOY.isoformat() + ")")</span>
+<span class="ln">todos = list(range(len(FRAGMENTOS)))</span>
+<span class="ln">mejor(todos, "sin control de versiones")</span>
+<span class="ln">vigentes = [i for i, f in enumerate(FRAGMENTOS) if f[3] &lt;= HOY and (f[4] is None or HOY &lt;= f[4])]</span>
+<span class="ln">mejor(vigentes, "filtrando por vigencia (hoy)")</span>
+<span class="ln">ayer = date(2027, 1, 20)</span>
+<span class="ln">vig_ayer = [i for i, f in enumerate(FRAGMENTOS) if f[3] &lt;= ayer and (f[4] is None or ayer &lt;= f[4])]</span>
+<span class="ln">mejor(vig_ayer, "filtrando por vigencia (20-01-2027)")</span>
+<span class="ln">print("  puntajes:", {FRAGMENTOS[i][0]: round(float(puntajes[i]), 3) for i in todos})</span>
+<span class="ln">print("  el filtro en SQL, sobre las columnas de chunks: valid_from &lt;= :fecha AND (valid_to IS NULL OR :fecha &lt;= valid_to)")</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 72 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Córrelo:</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><div class="cmd-l"><code>python cambios_y_versiones.py</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>python3 cambios_y_versiones.py</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Cambia <code>HOY</code> a <code>date(2027, 1, 20)</code> y mira qué responde con el filtro.</span></li><li><span>Edita el texto de <code>POL-FIN-020</code> en <code>FUENTE_HOY</code> (cambia «5 USD» por «6 USD») y vuelve a correr: mira en qué lista aparece.</span></li><li><span>Borra de <code>FUENTE_HOY</code> tres de los cuatro documentos y piensa qué haría el freno de bajas.</span></li></ol><p><b>Qué observar:</b> la primera parte da un alta (<code>MAN-AT-130</code>), un cambio (<code>POL-FIN-012</code>) y una baja (<code>MAN-TEC-060</code>), y deja sin tocar los dos documentos que no cambiaron. La segunda parte reproduce el error del prototipo: sin control de versiones gana <code>POL-FIN-012@v3#1</code> (puntaje 0,175) y responde 50 USD; con el filtro de vigencia de hoy gana la versión 4 (0,150) y responde 100 USD; con el del 20 de enero de 2027 vuelve la versión 3. El puntaje más alto era el de la versión vieja: la búsqueda no sabe de fechas, por eso la fecha hay que ponerla en el filtro. Los puntajes de TF-IDF son bajos porque se calculan sobre muy poco texto; importa el orden.</p></div></section>
+<section><h2>Ingesta incremental y reprocesos completos</h2><div class="prose"><p>La <b>ingesta incremental</b> procesa solo lo que cambió. Cada documento pasa por una cola, y cada corrida debe poder repetirse sin efectos dobles (es <b>idempotente</b>, <i>idempotent</i>): si la tubería se cae a la mitad y se reinicia, el resultado es el mismo. Para lograrlo, dos reglas. Los identificadores de fragmento son deterministas (<code>POL-FIN-012@v4#3</code>, no un número aleatorio), así que procesar dos veces el mismo documento reescribe las mismas filas. Y el reemplazo de un documento ocurre en <b>una sola transacción</b>: se borran los fragmentos de la versión vieja y se insertan los de la nueva, de modo que el asistente nunca ve «los dos» ni «ninguno».</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">BEGIN;</span>
+<span class="ln">DELETE FROM chunks WHERE doc_id = 'MAN-AT-021';       -- los fragmentos de la versión anterior</span>
+<span class="ln">INSERT INTO chunks (doc_id, version, texto, contexto, embedding, tsv, clasificacion, grupos, valid_from, valid_to)</span>
+<span class="ln">VALUES (...);                                          -- los nuevos</span>
+<span class="ln">UPDATE documentos SET status = 'reemplazado', valid_to = CURRENT_DATE WHERE doc_id = 'MAN-AT-021' AND version = 1;</span>
+<span class="ln">INSERT INTO documentos (...) VALUES ('MAN-AT-021', 2, ..., NULL, 'activo');</span>
+<span class="ln">COMMIT;</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Los fragmentos viven en la tabla <code>chunks</code> del capítulo 7 (particionada por clasificación, con la vigencia y los grupos copiados del documento), con tres estructuras sobre la misma fila: la fila con el texto, un índice HNSW (<i>Hierarchical Navigable Small World</i>, el índice de vecinos aproximados del capítulo 7) sobre el vector y un índice GIN (<i>Generalized Inverted Index</i>) sobre el texto completo:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">-- chunks: la tabla del capítulo 7</span>
+<span class="ln">CREATE INDEX chunks_hnsw ON chunks USING hnsw (embedding vector_cosine_ops) WITH (m = 16, ef_construction = 64);</span>
+<span class="ln">CREATE INDEX chunks_tsv  ON chunks USING gin (tsv);</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Un <b>reproceso completo</b> (<i>full reprocess</i>) es lo contrario: volver a procesar todo, con sus 1.200 documentos y sus 52.000 fragmentos. No se hace por costumbre; hay cuatro causas legítimas: se cambió el extractor, la regla de partición o el modelo de embeddings (la columna <code>pipeline</code> del manifiesto avisa); se agregó un campo de metadatos que antes no existía; se descubrió que parte del índice está corrupta o desincronizada de la fuente; o se quiere verificar, de vez en cuando, que el índice y la fuente coinciden (la conciliación completa). Cuánto tarda depende de tu hardware: mide los fragmentos por segundo en una corrida chica y divide 52.000 entre ese número antes de prometerle una ventana a nadie.</p><p>Las corridas fallan por documento, no por lote: un PDF que el extractor no puede leer no debe detener los otros 1.199. El documento fallido queda con <code>status = 'error'</code> y su motivo en una cola de revisión, y mientras tanto sigue sirviendo la versión anterior si la había.</p></div></section>
+<section><h2>Reindexar sin cortar: índice azul y verde (<i>blue-green</i>) y cambio de alias</h2><div class="prose"><p>Hay cambios que no se pueden aplicar fila por fila. Si se reemplaza el modelo de embeddings, los vectores nuevos viven en otro espacio (y pueden tener otra dimensión): no se mezclan con los viejos en el mismo índice, porque la distancia entre un vector del modelo A y uno del modelo B no significa nada. Lo mismo vale para una regla de partición distinta: los fragmentos ya no son los mismos. La salida es construir un <b>índice nuevo</b> al lado del que está sirviendo y cambiar cuando esté listo. La técnica se llama <b>azul y verde</b> (<i>blue-green</i>): el azul es el que está en producción y el verde, el que se construye.</p><p>El mecanismo que lo hace limpio es el <b>alias</b> (<i>alias</i>): un nombre estable que apunta a un índice concreto. La aplicación siempre consulta <code>knowledge-main</code> (en PostgreSQL, la vista <code>knowledge_main</code>); detrás, ese nombre apunta a <code>chunks_v1</code> (azul) y, cuando el verde está listo, pasa a apuntar a <code>chunks_v2</code>. En PostgreSQL, el alias puede ser una vista que se reemplaza (<code>CREATE OR REPLACE VIEW knowledge_main AS SELECT * FROM chunks_v2</code>, dentro de una transacción); los motores dedicados lo traen de fábrica: los alias de colección de Qdrant cambian de forma atómica, así que ninguna petición en curso se ve afectada, y OpenSearch tiene alias de índice.</p></div><figure class="fig fig-flujo" id="08-diagrama-3"><div class="lienzo"><svg viewBox="0 0 400 596" role="img" aria-label="Reindexación sin cortar el servicio con un índice azul y uno verde. La aplicación consulta siempre el alias knowledge-main, que apunta al índice azul chunks_v1, en producción. En paralelo se construye el verde, chunks_v2, con el modelo o la partición nuevos. Cuatro pasos: construir el verde aplicando a los dos los cambios y borrados que llegan, evaluarlo con el conjunto dorado, mover el alias en una sola operación y conservar el azul unos días para poder volver atrás. Mientras conviven, los vectores ocupan unos 426 megabytes.">
+<defs><marker id="r08d3-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="10" y="20" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="start">ÍNDICE AZUL Y VERDE: EL ALIAS SE MUEVE EN UNA</text>
+<text x="10" y="34" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="start">SOLA OPERACIÓN</text>
+<rect x="10" y="52" width="110" height="54" rx="8" class="d-sis"/>
+<text x="65" y="83" class="t t-s t-b" style="font-size:13px" text-anchor="middle">Aplicación</text>
+<rect x="150" y="52" width="240" height="54" rx="8" class="c-apl"/>
+<text x="270" y="67" class="t t-s t-b" style="font-size:13px" text-anchor="middle">alias knowledge-main</text>
+<text x="270" y="87" class="t t-s" style="font-size:12px" text-anchor="middle">la aplicación siempre consulta el</text>
+<text x="270" y="103" class="t t-s" style="font-size:12px" text-anchor="middle">alias (paso 1)</text>
+<path d="M120 79L150 79" class="ln" style="stroke-width:1.6" marker-end="url(#r08d3-m)"/>
+<path d="M160 106L100 136" class="ln" style="stroke-width:1.6" marker-end="url(#r08d3-m)"/>
+<path d="M280 106L300 136" class="ln ln-d" style="stroke-width:1.6" marker-end="url(#r08d3-m)"/>
+<text x="292" y="122" class="t t-s t-m" style="font-size:11px" text-anchor="start">paso 4</text>
+<rect x="10" y="136" width="185" height="92" rx="8" class="c-enl"/>
+<text x="102.5" y="160" class="t t-s t-b" style="font-size:13px" text-anchor="middle">Índice AZUL ·</text>
+<text x="102.5" y="180" class="t t-s t-b" style="font-size:13px" text-anchor="middle">chunks_v1</text>
+<text x="102.5" y="200" class="t t-s" style="font-size:12px" text-anchor="middle">en producción</text>
+<text x="102.5" y="216" class="t t-s t-m" style="font-size:12px" text-anchor="middle">modelo y partición actuales</text>
+<rect x="205" y="136" width="185" height="92" rx="8" class="c-tra"/>
+<text x="297.5" y="160" class="t t-s t-b" style="font-size:13px" text-anchor="middle">Índice VERDE ·</text>
+<text x="297.5" y="180" class="t t-s t-b" style="font-size:13px" text-anchor="middle">chunks_v2</text>
+<text x="297.5" y="200" class="t t-s" style="font-size:12px" text-anchor="middle">en construcción</text>
+<text x="297.5" y="216" class="t t-s t-m" style="font-size:12px" text-anchor="middle">modelo o partición nuevos</text>
+<rect x="10" y="244" width="380" height="68" rx="8" class="c-tra"/>
+<text x="200" y="266" class="t t-s t-b" style="font-size:13px" text-anchor="middle">2. Construir el verde</text>
+<text x="200" y="286" class="t t-s" style="font-size:12px" text-anchor="middle">con lo nuevo. Los cambios y borrados que llegan se aplican a</text>
+<text x="200" y="302" class="t t-s" style="font-size:12px" text-anchor="middle">los dos.</text>
+<path d="M200 312L200 326" class="ln" style="stroke-width:1.6" marker-end="url(#r08d3-m)"/>
+<rect x="10" y="326" width="380" height="52" rx="8" class="c-apl"/>
+<text x="200" y="348" class="t t-s t-b" style="font-size:13px" text-anchor="middle">3. Evaluar el verde</text>
+<text x="200" y="368" class="t t-s" style="font-size:12px" text-anchor="middle">con el conjunto dorado y compararlo con el azul.</text>
+<path d="M200 378L200 392" class="ln" style="stroke-width:1.6" marker-end="url(#r08d3-m)"/>
+<rect x="10" y="392" width="380" height="52" rx="8" class="c-red"/>
+<text x="200" y="414" class="t t-s t-b" style="font-size:13px" text-anchor="middle">4. Mover el alias</text>
+<text x="200" y="434" class="t t-s" style="font-size:12px" text-anchor="middle">al verde en una sola operación: ninguna petición se pierde.</text>
+<path d="M200 444L200 458" class="ln" style="stroke-width:1.6" marker-end="url(#r08d3-m)"/>
+<rect x="10" y="458" width="380" height="52" rx="8" class="c-enl"/>
+<text x="200" y="480" class="t t-s t-b" style="font-size:13px" text-anchor="middle">5. Conservar el azul</text>
+<text x="200" y="500" class="t t-s" style="font-size:12px" text-anchor="middle">unos días. Volver atrás es mover el alias otra vez.</text>
+<rect x="10" y="518" width="380" height="68" rx="8" class="caja" style="stroke-dasharray:5 4"/>
+<text x="200" y="540" class="t t-s t-b" style="font-size:13px" text-anchor="middle">Mientras conviven, los vectores ocupan el doble</text>
+<text x="200" y="560" class="t t-s" style="font-size:12px" text-anchor="middle">52.000 × 1.024 × 4 bytes = 213 MB por índice; unos 426 MB</text>
+<text x="200" y="576" class="t t-s" style="font-size:12px" text-anchor="middle">entre los dos, más el grafo.</text>
+</svg></div><figcaption><b>Índice azul y verde con cambio de alias.</b> Cinco pasos. Uno: la aplicación consulta el alias <code>knowledge-main</code>, que apunta al índice azul. Dos: se construye el verde en paralelo (con el modelo o la partición nuevos) mientras los cambios y los borrados que llegan se aplican a los dos. Tres: se evalúa el verde contra el <code>conjunto-dorado-v1</code> y se compara con el azul. Cuatro: si la evaluación aprueba, el alias pasa al verde en una sola operación. Cinco: el azul se conserva unos días para volver atrás y después se borra.</figcaption></figure><div class="prose"><p>El detalle que más se olvida: <b>mientras se construye el verde, el mundo sigue cambiando</b>. Los documentos que cambian durante la construcción deben aplicarse también al verde (con un registro de cambios que se reproduce al final, o escribiendo en los dos), y los <b>borrados</b> más todavía: un pedido de borrado que llega a mitad de una reindexación se aplica a los dos índices, o el verde nacerá con los datos que el azul ya perdió. Hay otro costo evidente: durante la convivencia, los vectores ocupan el doble (con 1.024 dimensiones en <code>float32</code>, 213 MB por índice, unos 426 MB entre los dos, más el grafo). En una base propia, crear el índice HNSW del verde con <code>CREATE INDEX CONCURRENTLY</code> evita bloquear las escrituras, como recomienda la documentación de pgvector.</p><p>La puerta de entrada al verde es la evaluación, no la corazonada: «ninguna mejora entra sin que el conjunto dorado diga que mejoró y que nada empeoró» (capítulo 3). Un cambio de modelo de embeddings que deja el recall@5 por debajo del 0,87 de la v5 no pasa, por prometedor que sea. El azul se conserva unos días: volver atrás es mover el alias otra vez.</p></div></section>
+<section><h2>Borrar de verdad: fragmentos, vectores, cachés, registros y respaldos</h2><div class="prose"><p>Borrar un dato de un RAG no es una instrucción, es una lista de lugares. Este capítulo trata los que son del <b>índice</b>; la lista completa de copias de un dato personal (documento, fragmentos, vectores, texto completo, trazas, caché semántica y respaldo), con quién borra cada una y en cuánto tiempo, es del <a href="https://aaramirez.github.io/rag-en-produccion/14-datos-personales.html" target="_blank" rel="noopener">capítulo 14</a>, y ese capítulo trata los derechos de las personas. Aquí interesa cómo se borra bien en el índice, con el caso que lo motivó.</p><p>El lunes 10 de mayo de 2027, Fabián Lugo, un cliente ficticio (número <code>CLI-104233</code>), pidió que se borraran sus datos. Aparecían, por error, en <code>MAN-AT-087</code> («Casos resueltos de facturación», de <code>kb-manuales-atencion</code>): un caso copiado de un ticket real traía su nombre, su dirección, su teléfono y su número de cliente. En el índice, esos datos estaban en tres fragmentos (<code>MAN-AT-087#07</code>, <code>#08</code> y <code>#09</code>), cada uno con su vector en el HNSW y su texto en el índice de texto completo. Tres reglas ordenan el borrado.</p><p><b>Primero la fuente.</b> Si se borran los fragmentos pero el documento de la fuente sigue igual, la ingesta de esa noche detecta una diferencia entre la fuente y el manifiesto y los vuelve a crear: el borrado se deshace solo. Celia, como dueña de la fuente, corrige <code>MAN-AT-087</code> (versión 2, sin los datos de Fabián) y la tubería, al detectar el cambio, reemplaza los fragmentos. Corregir la fuente es la solución; borrar del índice sin corregir la fuente es un parche que dura hasta la próxima corrida.</p><p><b>La unidad de borrado es el documento, no el vector.</b> Se borra por <code>doc_id</code> o por filtro de metadatos, nunca buscando «el vector que se parece». Los identificadores deterministas (<code>MAN-AT-087#07</code>) permiten saber exactamente qué filas se borraron y dejarlas en una <b>lista de exclusión</b>: los identificadores borrados (no los datos de la persona) que se vuelven a borrar si algún día se restaura una copia vieja.</p><p><b>Lo derivado también cuenta.</b> Si la partición usa recuperación con contexto (capítulo 5), cada fragmento lleva una frase generada que lo sitúa, y esa frase puede repetir el nombre del cliente. Si vive en la misma fila, se borra con ella; si se guardó en otra tabla, hay que incluirla. Lo mismo vale para resúmenes y entidades extraídas para un grafo (capítulo 12).</p><p>Una distinción útil: la <b>baja operativa</b> (alguien retiró un documento de la fuente) puede tener una ventana de gracia de unos días, por si fue un error; el <b>borrado por privacidad</b> no la tiene. Las dos pasan por el mismo código, con una bandera distinta.</p></div></section>
+<section><h2>Vectores borrados que siguen ahí: borrado lógico, compactación y prueba de borrado</h2><div class="prose"><p>Aquí está la trampa. Después de un <code>DELETE</code>, ninguna búsqueda devuelve la fila, y eso hace pensar que se borró. En la mayoría de los sistemas, no es así: el borrado es <b>lógico</b> (<i>soft delete</i>): la fila se marca como muerta y se limpia después, en una <b>compactación</b> (<i>compaction</i>).</p><p>PostgreSQL lo explica en su documentación de <code>VACUUM</code>: en operación normal, las filas borradas o reemplazadas no se eliminan físicamente de su tabla, y permanecen hasta que se ejecuta un <code>VACUUM</code>. Las entradas del índice HNSW y del índice GIN que apuntaban a esa fila también siguen ahí hasta esa limpieza. Y el <code>VACUUM</code> automático (<code>autovacuum</code>) tarda más de lo que se espera: se dispara cuando las filas muertas superan un umbral de 50 filas más el 20 % de la tabla, que son los valores por omisión. En una tabla de 52.000 fragmentos eso son unas 10.450 filas muertas: borrar 3 fragmentos, o 300, no lo dispara. El borrado de Fabián tiene que forzar la limpieza a mano. Otros motores siguen el mismo patrón: Qdrant, al borrar un punto, solo lo marca, y un optimizador (<i>vacuum optimizer</i>) lo elimina después; SQLite FTS5 documenta que las entradas viejas del índice de texto permanecen en el archivo hasta que las eliminan las operaciones de fusión, y que quien tenga acceso al archivo puede reconstruir el contenido de las filas borradas.</p></div><figure class="fig fig-flujo" id="08-diagrama-4"><div class="lienzo"><svg viewBox="0 0 400 492" role="img" aria-label="El recorrido del borrado de tres fragmentos en el índice, en tres etapas. Antes, el texto en la tabla, el vector en el índice HNSW y las palabras en el índice GIN están vivos y la búsqueda los devuelve. Después del DELETE están marcados como muertos: la búsqueda no los ve, pero siguen en el disco. Después de un VACUUM o de reconstruir los índices están eliminados. Abajo, lo que el VACUUM no cubre: trazas, caché semántica y respaldos, del capítulo 14, y el umbral del autovacuum, unas 10.450 filas muertas, que tres filas no alcanzan.">
+<defs><marker id="r08d4-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="10" y="20" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="start">DEL DELETE A LA LIMPIEZA: INVISIBLE NO ES LO</text>
+<text x="10" y="34" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="start">MISMO QUE DESAPARECIDO</text>
+<text x="10" y="58" class="t t-s t-m" style="font-size:11px" text-anchor="start">Las tres presencias de las 3 filas de Fabián: el texto en la tabla,</text>
+<text x="10" y="72" class="t t-s t-m" style="font-size:11px" text-anchor="start">el vector en el índice HNSW y las palabras en el índice GIN.</text>
+<rect x="10" y="94" width="380" height="52" rx="8" class="c-red"/>
+<text x="200" y="116" class="t t-s t-b" style="font-size:14px" text-anchor="middle">1 · Antes: viva</text>
+<text x="200" y="136" class="t t-s" style="font-size:12px" text-anchor="middle">tabla, HNSW y GIN: la búsqueda las devuelve.</text>
+<path d="M200 146L200 160" class="ln" style="stroke-width:1.6" marker-end="url(#r08d4-m)"/>
+<rect x="10" y="160" width="380" height="68" rx="8" class="c-enl"/>
+<text x="200" y="182" class="t t-s t-b" style="font-size:14px" text-anchor="middle">2 · DELETE: muerta</text>
+<text x="200" y="202" class="t t-s" style="font-size:12px" text-anchor="middle">tabla, HNSW y GIN: invisibles para la búsqueda, pero siguen</text>
+<text x="200" y="218" class="t t-s" style="font-size:12px" text-anchor="middle">en el disco.</text>
+<path d="M200 228L200 242" class="ln" style="stroke-width:1.6" marker-end="url(#r08d4-m)"/>
+<rect x="10" y="242" width="380" height="52" rx="8" class="c-tra"/>
+<text x="200" y="264" class="t t-s t-b" style="font-size:14px" text-anchor="middle">3 · VACUUM o REINDEX: eliminada</text>
+<text x="200" y="284" class="t t-s" style="font-size:12px" text-anchor="middle">ya no está en la tabla ni en los índices.</text>
+<rect x="10" y="304" width="380" height="88" rx="8" class="caja" style="stroke-dasharray:5 4"/>
+<text x="200" y="326" class="t t-s t-b" style="font-size:13px" text-anchor="middle">Fuera del índice: trazas, caché semántica y</text>
+<text x="200" y="346" class="t t-s t-b" style="font-size:13px" text-anchor="middle">respaldos (capítulo 14)</text>
+<text x="200" y="366" class="t t-s t-m" style="font-size:12px" text-anchor="middle">El VACUUM no los toca: cada uno tiene su propio plazo y su</text>
+<text x="200" y="382" class="t t-s t-m" style="font-size:12px" text-anchor="middle">propio borrado.</text>
+<rect x="10" y="402" width="380" height="80" rx="8" class="caja"/>
+<text x="200" y="424" class="t t-s" style="font-size:12px" text-anchor="middle">autovacuum: se dispara con 50 filas muertas + 20 % de la</text>
+<text x="200" y="440" class="t t-s" style="font-size:12px" text-anchor="middle">tabla (valores por omisión)</text>
+<text x="200" y="456" class="t t-s t-b" style="font-size:12px" text-anchor="middle">52.000 fragmentos: unas 10.450 filas. Tres filas no</text>
+<text x="200" y="472" class="t t-s t-b" style="font-size:12px" text-anchor="middle">lo disparan: el VACUUM se fuerza a mano.</text>
+</svg></div><figcaption><b>El recorrido del borrado en el índice.</b> Una fila de <code>chunks</code> tiene tres presencias: el texto en la tabla, el vector en el HNSW y las palabras en el GIN. El <code>DELETE</code> las deja invisibles para las búsquedas, pero siguen físicamente (columna central). Un <code>VACUUM</code> elimina las entradas muertas de las tres; reconstruir los índices (<code>REINDEX</code>, o el índice azul y verde del capítulo) las vuelve a crear solo con filas vivas. Solo después de ese paso un dato está fuera del índice. Abajo, lo que el índice no controla: trazas, caché y respaldos, que son del capítulo 14.</figcaption></figure><div class="prose"><p>Dos cosas que conviene saber. En pgvector, la documentación avisa de que el <code>VACUUM</code> puede tardar con índices HNSW y recomienda reconstruir primero el índice (<code>REINDEX INDEX CONCURRENTLY</code>) y después ejecutar el <code>VACUUM</code> de la tabla. Y limpiar el índice no equivale a borrar los bytes del disco: un <code>VACUUM</code> libera el espacio para reutilizarlo, mientras que <code>VACUUM FULL</code> reescribe la tabla en un archivo nuevo. Lo que queda cubierto por el disco, el registro de escritura anticipada (<i>write-ahead log</i>) y los respaldos se resuelve con cifrado en reposo y con la retención de los respaldos; esta sección trata lo que el índice puede garantizar.</p><p>La <b>prueba de borrado</b> (<i>deletion test</i>) es lo que convierte la promesa en evidencia. Consiste en buscar los datos de la persona de las mismas maneras que los buscaría cualquiera, y por dentro: una búsqueda por palabras con su nombre, su número de cliente, su teléfono y su factura; una búsqueda vectorial con el texto de uno de los fragmentos borrados (ninguno de los cinco primeros debe ser suyo); y un recuento directo en la tabla, junto con las filas muertas que quedan (<code>n_dead_tup</code> en <code>pg_stat_user_tables</code>). Si la prueba usa los datos de la persona, esos datos no pueden vivir en el conjunto dorado, porque lo contaminarían: la prueba lee los términos de la ficha del pedido, que tiene acceso restringido, y se ejecuta con ellos.</p></div><div class="lab" id="08-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Borra a Fabián del índice: elige qué pasos haces y mira qué devuelve cada búsqueda y qué queda en el disco</h3></div><p class="hint">Marca los pasos uno por uno. Empieza solo con el DELETE de los fragmentos y pulsa «Pasar la noche»: la ingesta los vuelve a crear. Ahora corrige la fuente primero. Después agrega el VACUUM y mira cómo cambia la columna «en el disco». ¿Qué paso falta si la prueba de borrado aprueba pero el espacio sigue ocupado?</p><style>
+[id="08-lab-2"] .rg08b-w{max-width:640px;width:100%;display:grid;gap:10px}
+[id="08-lab-2"] .rg08b-p{display:grid;gap:6px}
+[id="08-lab-2"] .rg08b-p label{display:flex;gap:8px;align-items:flex-start;font:500 .86rem/1.3 var(--f-display)}
+[id="08-lab-2"] .rg08b-p code{font-family:var(--f-mono);font-size:.78rem}
+[id="08-lab-2"] .rg08b-t{width:100%;border-collapse:collapse;font:500 .78rem/1.3 var(--f-display)}
+[id="08-lab-2"] .rg08b-t th,[id="08-lab-2"] .rg08b-t td{padding:5px 5px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+[id="08-lab-2"] .rg08b-t th{font:700 .64rem var(--f-display);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+[id="08-lab-2"] .rg08b-t tr.vivo td{background:var(--warm-soft)}
+[id="08-lab-2"] .rg08b-t tr.logico td{background:var(--accent-soft)}
+[id="08-lab-2"] .rg08b-t tr.limpio td{background:var(--good-soft)}
+[id="08-lab-2"] .rg08b-t tr.fuera td{color:var(--muted)}
+[id="08-lab-2"] .rg08b-e{font:700 .7rem var(--f-mono)}
+[id="08-lab-2"] .rg08b-tabla{overflow-wrap:anywhere}
+</style>
+<div class="rg08b-w">
+<div class="rg08b-p" role="group" aria-label="Pasos del borrado">
+  <label><input type="checkbox" id="rg08b-1"><span>1. Celia corrige <code>MAN-AT-087</code> en la fuente (versión 2, sin los datos de Fabián)</span></label>
+  <label><input type="checkbox" id="rg08b-2"><span>2. <code>DELETE</code> de los 3 fragmentos de la versión 1 (<code>#07</code>, <code>#08</code>, <code>#09</code>)</span></label>
+  <label><input type="checkbox" id="rg08b-3"><span>3. <code>VACUUM</code> de la tabla de fragmentos</span></label>
+  <label><input type="checkbox" id="rg08b-4"><span>4. Reconstruir los índices (<code>REINDEX</code>)</span></label>
+</div>
+<div class="btns"><button type="button" class="primary" id="rg08b-n">Pasar la noche (corre la ingesta incremental)</button><button type="button" id="rg08b-r">Empezar de nuevo</button></div>
+<div class="ctls"><div class="opciones" style="grid-template-columns:1fr">
+  <label>La prueba de borrado busca
+    <select id="rg08b-b">
+      <option value="nombre">el nombre «Fabián Lugo» (búsqueda por palabras)</option>
+      <option value="cli">el número de cliente CLI-104233 (búsqueda por palabras)</option>
+      <option value="tel">el teléfono 555-0142 (búsqueda por palabras)</option>
+      <option value="vec">un texto parecido al fragmento borrado (búsqueda vectorial)</option>
+    </select></label></div></div>
+<div class="rg08b-tabla"><table class="rg08b-t" aria-label="Copias del índice"><thead><tr><th>Copia</th><th>Lo que devuelve la búsqueda</th><th>Datos en el disco</th></tr></thead><tbody id="rg08b-tb"></tbody></table></div>
+<div class="readout texto" id="rg08b-out" aria-live="polite"><span></span></div>
+<p class="hint">Ilustrativo: modela el mecanismo del capítulo (borrado lógico, <code>VACUUM</code>, reconstrucción y la ingesta que vuelve a crear lo que la fuente todavía tiene). Las trazas, la caché y los respaldos no están aquí: son del capítulo 14.</p>
+</div></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Invisible no es lo mismo que desaparecido: un borrado en un índice de texto y en uno de vectores</h3></div><p>Esta práctica usa SQLite con su búsqueda de texto completo (<i>full-text search</i>, extensión FTS5, que ya viene con Python) como índice de texto, y Qdrant en memoria como índice de vectores. No es PostgreSQL, pero el mecanismo de «marcar ahora, limpiar después» es el mismo y se puede mirar con los bytes del archivo. Usa el entorno virtual de la práctica anterior e instala dos bibliotecas:</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><div class="cmd-l"><code>pip install scikit-learn qdrant-client</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>pip install scikit-learn qdrant-client</code><button type="button" class="copiar">Copiar</button></div></div></div><p>Guarda este programa como <code>borrado_indice.py</code>. Los datos del cliente son inventados:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">"""Borrado en el indice: invisible no es lo mismo que desaparecido.</span>
+<span class="ln">SQLite FTS5 hace de indice de texto completo; Qdrant en memoria hace de indice de vectores.</span>
+<span class="ln">Datos sinteticos (el cliente Fabian Lugo es ficticio)."""</span>
+<span class="ln">import os</span>
+<span class="ln">import sqlite3</span>
+<span class="ln"></span>
+<span class="ln">from qdrant_client import QdrantClient, models</span>
+<span class="ln">from sklearn.feature_extraction.text import HashingVectorizer</span>
+<span class="ln"></span>
+<span class="ln">RUTA = "indice_demo.db"</span>
+<span class="ln">for sufijo in ("", "-journal", "-wal", "-shm"):</span>
+<span class="ln">    if os.path.exists(RUTA + sufijo):</span>
+<span class="ln">        os.remove(RUTA + sufijo)</span>
+<span class="ln"></span>
+<span class="ln">FRAGMENTOS = [</span>
+<span class="ln">    ("MAN-AT-087#07", "MAN-AT-087", "Caso 14. Cliente Fabian Lugo, numero CLI-104233, Calle Ejemplo 45, telefono 555-0142. "</span>
+<span class="ln">                                     "Reclamo un cobro duplicado en la factura FAC-2027-004512."),</span>
+<span class="ln">    ("MAN-AT-087#08", "MAN-AT-087", "Fabian Lugo confirmo los dos cobros del 20 de enero de 2027. El agente aprobo un reembolso de 38 USD, "</span>
+<span class="ln">                                     "dentro del tope de 50 USD vigente entonces."),</span>
+<span class="ln">    ("MAN-AT-087#09", "MAN-AT-087", "Se aviso por telefono al 555-0142. El cliente CLI-104233 quedo conforme y el ticket se cerro."),</span>
+<span class="ln">    ("MAN-AT-021#01", "MAN-AT-021", "Guia de reclamos: abre un ticket, explica el plazo del reembolso y registra el motivo."),</span>
+<span class="ln">    ("POL-FIN-012#01", "POL-FIN-012", "El centro de atencion aprueba reembolsos por cobro duplicado de hasta 100 USD con el motivo registrado."),</span>
+<span class="ln">    ("MAN-AT-087#02", "MAN-AT-087", "Caso 2. Cliente de Hogar plus, cobro duplicado resuelto en una llamada, reembolso de 20 USD."),</span>
+<span class="ln">]</span>
+<span class="ln">SENALES = [b"lugo", b"104233", b"555", b"0142"]  # tal como las guarda un indice que pasa todo a minusculas</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def bytes_en_el_archivo():</span>
+<span class="ln">    with open(RUTA, "rb") as f:</span>
+<span class="ln">        datos = f.read().lower()</span>
+<span class="ln">    return {s.decode(): datos.count(s) for s in SENALES}</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def buscar(db, termino):</span>
+<span class="ln">    return [r[0] for r in db.execute("SELECT id FROM chunks WHERE chunks MATCH ?", (termino,))]</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">db = sqlite3.connect(RUTA)</span>
+<span class="ln">db.execute("CREATE VIRTUAL TABLE chunks USING fts5(id UNINDEXED, doc UNINDEXED, texto)")</span>
+<span class="ln">db.executemany("INSERT INTO chunks(id, doc, texto) VALUES (?,?,?)", FRAGMENTOS)</span>
+<span class="ln">db.commit()</span>
+<span class="ln">print("== 0. Indexado")</span>
+<span class="ln">print("  busca 'lugo'      -&gt;", buscar(db, "lugo"))</span>
+<span class="ln">print("  veces que sus datos aparecen en el archivo:", bytes_en_el_archivo())</span>
+<span class="ln"></span>
+<span class="ln"># El pedido: se borran los fragmentos que traen sus datos.</span>
+<span class="ln">db.execute("DELETE FROM chunks WHERE id IN ('MAN-AT-087#07','MAN-AT-087#08','MAN-AT-087#09')")</span>
+<span class="ln">db.commit()</span>
+<span class="ln">print("\n== 1. Despues del DELETE (borrado logico)")</span>
+<span class="ln">print("  busca 'lugo'      -&gt;", buscar(db, "lugo"))</span>
+<span class="ln">print("  busca '104233'    -&gt;", buscar(db, "104233"))</span>
+<span class="ln">print("  veces que sus datos aparecen en el archivo:", bytes_en_el_archivo())</span>
+<span class="ln"></span>
+<span class="ln">db.execute("INSERT INTO chunks(chunks) VALUES('optimize')")</span>
+<span class="ln">db.commit()</span>
+<span class="ln">print("\n== 2. Despues de 'optimize' (compactar el indice de texto)")</span>
+<span class="ln">print("  veces que sus datos aparecen en el archivo:", bytes_en_el_archivo())</span>
+<span class="ln"></span>
+<span class="ln">db.execute("VACUUM")</span>
+<span class="ln">db.commit()</span>
+<span class="ln">print("\n== 3. Despues de VACUUM (reescribir el archivo)")</span>
+<span class="ln">print("  veces que sus datos aparecen en el archivo:", bytes_en_el_archivo())</span>
+<span class="ln">db.close()</span>
+<span class="ln"></span>
+<span class="ln"># ---------- El indice de vectores ----------</span>
+<span class="ln">vec = HashingVectorizer(n_features=64, alternate_sign=False, norm="l2")</span>
+<span class="ln">cliente = QdrantClient(":memory:")</span>
+<span class="ln">cliente.create_collection("knowledge", vectors_config=models.VectorParams(size=64, distance=models.Distance.COSINE))</span>
+<span class="ln">cliente.upsert("knowledge", points=[</span>
+<span class="ln">    models.PointStruct(id=i, vector=vec.transform([t]).toarray()[0].tolist(), payload={"chunk": c, "doc": d})</span>
+<span class="ln">    for i, (c, d, t) in enumerate(FRAGMENTOS, start=1)])</span>
+<span class="ln">pregunta = vec.transform(["cobro duplicado de Fabian Lugo con la factura FAC-2027-004512"]).toarray()[0].tolist()</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def top3():</span>
+<span class="ln">    return [p.payload["chunk"] for p in cliente.query_points("knowledge", query=pregunta, limit=3).points]</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">print("\n== 4. Vectores")</span>
+<span class="ln">print("  antes del borrado, los 3 mas cercanos:", top3())</span>
+<span class="ln">cliente.delete("knowledge", points_selector=models.FilterSelector(filter=models.Filter(must=[</span>
+<span class="ln">    models.FieldCondition(key="chunk", match=models.MatchAny(any=["MAN-AT-087#07", "MAN-AT-087#08", "MAN-AT-087#09"]))])))</span>
+<span class="ln">print("  despues del borrado, los 3 mas cercanos:", top3())</span>
+<span class="ln">print("  puntos que quedan:", cliente.count("knowledge").count)</span>
+<span class="ln"></span>
+<span class="ln"># ---------- La prueba de borrado ----------</span>
+<span class="ln">db = sqlite3.connect(RUTA)</span>
+<span class="ln">terminos = ["lugo", "104233", "555", "0142", "004512"]</span>
+<span class="ln">print("\n== 5. Prueba de borrado: ninguna busqueda devuelve sus datos")</span>
+<span class="ln">fallas = 0</span>
+<span class="ln">for t in terminos:</span>
+<span class="ln">    texto = buscar(db, t)</span>
+<span class="ln">    if texto:</span>
+<span class="ln">        fallas += 1</span>
+<span class="ln">    print(f"  texto completo, '{t}': {texto}")</span>
+<span class="ln">print("  vectores:", [c for c in top3() if c in ("MAN-AT-087#07", "MAN-AT-087#08", "MAN-AT-087#09")])</span>
+<span class="ln">print("  RESULTADO:", "FALLA" if fallas else "APROBADA")</span>
+<span class="ln">db.close()</span>
+<span class="ln">for sufijo in ("", "-journal"):</span>
+<span class="ln">    if os.path.exists(RUTA + sufijo):</span>
+<span class="ln">        os.remove(RUTA + sufijo)</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 101 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Córrelo:</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><div class="cmd-l"><code>python borrado_indice.py</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>python3 borrado_indice.py</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Mira las cuatro líneas de «veces que sus datos aparecen en el archivo» en cada etapa.</span></li><li><span>Agrega <code>db.execute("INSERT INTO chunks(chunks, rank) VALUES('secure-delete', 1)")</code> justo después de crear la tabla y vuelve a correr: es la opción de FTS5 que elimina las entradas del índice al borrar.</span></li><li><span>Cambia la lista del <code>DELETE</code> para que falte <code>MAN-AT-087#09</code> y mira qué dice la prueba de borrado.</span></li></ol><p><b>Qué observar:</b> después del <code>DELETE</code>, las búsquedas de <code>lugo</code> y <code>104233</code> no devuelven nada (la etapa 1 parece un borrado completo), pero el archivo todavía contiene sus datos (el recuento de <code>lugo</code> sigue en 2 y el de <code>104233</code> pasa de 2 a 3). Tampoco desaparecen con <code>optimize</code>: compactar el índice de texto reorganiza los segmentos pero deja las páginas viejas en el archivo. Solo tras <code>VACUUM</code>, que reescribe el archivo, los cuatro recuentos llegan a 0. En el índice de vectores, la búsqueda de los tres más cercanos pasa de <code>['MAN-AT-087#07', 'POL-FIN-012#01', 'MAN-AT-087#02']</code> a <code>['POL-FIN-012#01', 'MAN-AT-087#02', 'MAN-AT-021#01']</code> y quedan 3 puntos de 6. La prueba con <code>lugo</code>, <code>104233</code>, <code>555</code>, <code>0142</code> y <code>004512</code> aprueba. Con la opción <code>secure-delete</code> (paso 2), el recuento de <code>104233</code> ya no sube a 3 después del <code>DELETE</code>, pero los cuatro recuentos siguen en 2 hasta el <code>VACUUM</code>: el texto de la fila sigue en las páginas libres del archivo. Si dejas <code>MAN-AT-087#09</code> fuera del <code>DELETE</code> (paso 3), la prueba marca <code>FALLA</code> y muestra que <code>104233</code>, <code>555</code> y <code>0142</code> todavía devuelven ese fragmento. Los recuentos exactos pueden variar un poco con la versión de SQLite.</p></div></section>
+<section><h2>Permisos que cambian: un empleado que cambia de área o se va</h2><div class="prose"><p>Hasta aquí cambiaban los documentos. También cambian las personas, y eso mueve los permisos. Dos cosas distintas pueden cambiar. Una es <b>el documento</b>: alguien mueve un manual a una carpeta más restringida y su lista de control de acceso (<i>access control list</i>, ACL) cambia. La otra es <b>la persona</b>: cambia de área o se va, y sus grupos cambian. El capítulo 13 explica cómo se filtra en la búsqueda; aquí interesa el mantenimiento del índice.</p><p>El cambio de ACL de un documento no necesita reprocesar nada: el texto, la partición y los vectores siguen valiendo. Es una actualización de metadatos de todos los fragmentos del documento, y por eso puede correr con frecuencia sin costo:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">UPDATE chunks SET grupos = ARRAY['grp-tecnicos','grp-atencion'] WHERE doc_id = 'MAN-TEC-044';</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>La plataforma sincroniza las ACL cada 15 minutos (<code>acl_sync: every_15_minutes</code>, la configuración de partida del piloto), y se detecta con la huella <code>acl_hash</code> del manifiesto, aparte de la del contenido. Si la fuente emite eventos, conviene suscribirse y no esperar al reloj.</p><p>Lo que cambia de la persona no está en el índice: sus grupos viajan con cada pregunta, tomados de la identidad de esa sesión. Ahí es donde el lunes 3 de mayo de 2027 se vio la ventana. La última sincronización, a las 8:45, todavía lo incluía en <code>grp-ai-piloto</code>. A las 9:00 se dio de baja a Horacio Benítez, contratista de sistemas del grupo piloto. La plataforma revoca su clave de modelos al instante (como cuenta el <a href="https://aaramirez.github.io/plataforma-agentica-empresarial/06-credenciales-por-empleado.html" target="_blank" rel="noopener">capítulo 6 de Plataforma agéntica empresarial</a>). Pero una sesión que ya tenía un token vigente, y un índice que todavía creía que Horacio estaba en <code>grp-ai-piloto</code>, podían servirle <code>kb-arquitectura</code> hasta la siguiente sincronización, a las 9:15: un hueco de hasta 15 minutos. Se cierra de tres maneras, y se usan las tres: sincronizar con más frecuencia o por eventos las bajas, que son lo urgente; revocar el acceso de la persona en su origen, de modo que no pueda ni preguntar; y <b>confirmar el permiso al devolver</b>: antes de entregar los fragmentos, la plataforma consulta a la identidad si la persona sigue teniendo el grupo.</p></div><figure class="fig fig-flujo" id="08-diagrama-5"><div class="lienzo"><svg viewBox="0 0 400 428" role="img" aria-label="Línea de tiempo de la baja de Horacio Benítez, el lunes 3 de mayo de 2027. A las 8:45 corre la última sincronización de permisos, que todavía lo incluye. A las 9:00 se da la baja: su clave de modelos se revoca al instante y un token ya emitido puede seguir abierto hasta 5 minutos. La copia de permisos del índice cree que Horacio sigue en grp-ai-piloto hasta la siguiente sincronización, a las 9:15, un hueco de hasta 15 minutos. La comprobación al devolver confirma el grupo con la identidad en cada consulta y cubre todo el intervalo.">
+<defs><marker id="r08d5-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="10" y="20" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="start">LA BAJA DE HORACIO BENÍTEZ, LUNES 3 DE MAYO DE</text>
+<text x="10" y="34" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="start">2027</text>
+<text x="10" y="58" class="t t-s t-b" style="font-size:12px" text-anchor="start">8:45</text>
+<text x="10" y="72" class="t t-s t-m" style="font-size:11px" text-anchor="start">sincronización</text>
+<text x="180" y="58" class="t t-s t-b k-apl" style="font-size:12px" text-anchor="middle">9:00</text>
+<text x="180" y="72" class="t t-s t-m" style="font-size:11px" text-anchor="middle">baja</text>
+<text x="390" y="58" class="t t-s t-b" style="font-size:12px" text-anchor="end">9:15</text>
+<text x="390" y="72" class="t t-s t-m" style="font-size:11px" text-anchor="end">sincronización</text>
+<path d="M30 88L330 88" class="ln" style="stroke-width:1.4"/>
+<path d="M30 83L30 93" class="ln" style="stroke-width:1.4"/>
+<path d="M180 83L180 93" class="ln" style="stroke-width:1.4"/>
+<path d="M230 83L230 93" class="ln" style="stroke-width:1.4"/>
+<text x="230" y="108" class="t t-s t-b t-m" style="font-size:11px" text-anchor="middle">9:05</text>
+<path d="M280 83L280 93" class="ln" style="stroke-width:1.4"/>
+<text x="280" y="108" class="t t-s t-b t-m" style="font-size:11px" text-anchor="middle">9:10</text>
+<path d="M330 83L330 93" class="ln" style="stroke-width:1.4"/>
+<circle cx="30" cy="88" r="5" class="c-red"/>
+<circle cx="180" cy="88" r="6" class="c-apl"/>
+<circle cx="330" cy="88" r="5" class="c-red"/>
+<text x="10" y="128" class="t t-s t-b" style="font-size:12px" text-anchor="start">Clave de modelos</text>
+<rect x="180" y="136" width="6" height="24" rx="6" class="c-tra"/>
+<text x="196" y="152" class="t t-s" style="font-size:12px" text-anchor="start">revocada al instante (a las</text>
+<text x="196" y="167" class="t t-s" style="font-size:12px" text-anchor="start">9:00)</text>
+<text x="10" y="190" class="t t-s t-b" style="font-size:12px" text-anchor="start">Token de su sesión</text>
+<rect x="180" y="198" width="50" height="24" rx="6" class="c-red"/>
+<text x="240" y="214" class="t t-s" style="font-size:12px" text-anchor="start">puede seguir vigente</text>
+<text x="240" y="229" class="t t-s" style="font-size:12px" text-anchor="start">hasta 5 min</text>
+<text x="10" y="252" class="t t-s t-b" style="font-size:12px" text-anchor="start">Copia de permisos del índice</text>
+<rect x="30" y="260" width="300" height="24" rx="6" class="c-red"/>
+<text x="10" y="300" class="t t-s" style="font-size:12px" text-anchor="start">cree que sigue en grp-ai-piloto hasta la siguiente</text>
+<text x="10" y="316" class="t t-s" style="font-size:12px" text-anchor="start">sincronización (9:15)</text>
+<text x="10" y="342" class="t t-s t-b" style="font-size:12px" text-anchor="start">Comprobación al devolver</text>
+<rect x="180" y="350" width="150" height="24" rx="6" class="c-tra"/>
+<text x="10" y="390" class="t t-s" style="font-size:12px" text-anchor="start">cada consulta confirma el grupo con la identidad: cierra el</text>
+<text x="10" y="406" class="t t-s" style="font-size:12px" text-anchor="start">hueco</text>
+</svg></div><figcaption><b>La baja de Horacio Benítez, lunes 3 de mayo de 2027.</b> Una línea de tiempo con tres horas: a las 8:45, la última sincronización de permisos, que todavía lo incluye; a las 9:00, la baja: su clave se revoca al instante y ya no puede usar la puerta de modelos. En su sesión, un token vigente puede seguir abierto unos minutos. El índice conserva su copia de los permisos hasta la siguiente sincronización, a las 9:15, un hueco de hasta 15 minutos. La comprobación al devolver, en cada consulta, cierra el hueco: aunque el índice crea que Horacio puede ver <code>kb-arquitectura</code>, la identidad dice que ya no.</figcaption></figure><div class="caso"><b>Un caso real</b><p>Un operador de fibra hasta el hogar (<i>fiber to the home</i>, FTTH) de la región mantenía su asistente con una ingesta nocturna que solo agregaba documentos nuevos. Un día, el equipo comercial publicó una tarifa corregida con el mismo nombre de archivo; la ingesta vio un archivo conocido y lo saltó. Durante tres semanas el asistente siguió citando la tarifa vieja y un agente prometió a un cliente un descuento que ya no existía. Lo arreglaron con tres cambios: una huella del contenido en lugar del nombre del archivo, una conciliación semanal contra el listado completo de la fuente y una columna con la versión en cada cita, para que quien leyera la respuesta viera de qué versión salía.</p></div><div class="ml"><b>En la práctica</b><p><b>Dos cambios y un pedido.</b> Rubén Aldana deja programada la ingesta incremental de cada noche y la conciliación completa de cada domingo, con el freno de bajas. El lunes 3 de mayo, la baja de Horacio Benítez le muestra el hueco de la sincronización de ACL y agrega la comprobación al devolver. El lunes 10 llega el pedido de Fabián Lugo, e Irene Castaño y la delegada de protección de datos le piden a Rubén una cosa concreta: que el borrado en el índice no se pueda deshacer solo. Ese mismo lunes Celia corrige la fuente (<code>MAN-AT-087</code>, versión 2, sin los datos de Fabián). El martes 11 se verifica la identidad de quien pide y se arma el inventario de copias. El miércoles 12 Rubén ejecuta los pasos en el índice: borra los fragmentos de la versión 1, fuerza el <code>VACUUM</code> y la reconstrucción de los índices, y la prueba de borrado del índice aprueba. El resto de las copias, y el cierre del pedido el viernes 4 de junio, están en el capítulo 14.</p></div></section>
+<section><h2>La idea clave</h2><div class="prose"><p>Un índice vivo se mantiene con una tabla de lo que se indexó (el manifiesto), con huellas que distinguen un cambio real de uno aparente y con una conciliación que descubre las bajas. Las versiones viejas no se dejan al azar: se reemplazan o se conservan con vigencia, y la fecha va dentro de la búsqueda. Los cambios grandes se hacen en un índice verde que se evalúa antes de mover el alias, y los pedidos de borrado llegan a los dos. En el borrado, lo que no se ve no es lo que no existe: el <code>DELETE</code> oculta, el <code>VACUUM</code> o la reconstrucción eliminan, y la prueba de borrado lo demuestra. Los permisos de un documento se actualizan sin reprocesar, y los de una persona se confirman cada vez que se devuelve algo.</p><p>La práctica recomendada: <b>Un dato no está borrado hasta que ninguna copia lo devuelve.</b></p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿Por qué un documento movido de carpeta no debe tratarse como una baja y un alta?</summary><p>Porque su <code>doc_id</code> es el identificador estable de la fuente, no la ruta. Si cambia solo la ruta, es el mismo documento y no hay que reprocesarlo.</p></details><details><summary>¿Cómo se descubren las bajas y qué freno se les pone?</summary><p>Conciliando el listado completo de la fuente contra el manifiesto. Si las bajas de una corrida superan un umbral, la tubería no aplica nada y avisa, porque un listado incompleto parecería una baja masiva.</p></details><details><summary>Q-001 responde 50 USD con las dos versiones de <code>POL-FIN-012</code> en el índice. ¿Por qué y cómo se corrige?</summary><p>Porque la búsqueda ordena por parecido y la versión 3 se parecía más a la pregunta. Se corrige reemplazando la versión vieja o conservándola con <code>valid_from</code> y <code>valid_to</code> y filtrando por fecha dentro de la consulta.</p></details><details><summary>¿Por qué no se mezclan vectores de dos modelos de embeddings en el mismo índice?</summary><p>Porque cada modelo tiene su propio espacio (y a veces otra dimensión): la distancia entre un vector de A y uno de B no significa nada.</p></details><details><summary>¿Qué pasa si se borran los fragmentos de un cliente pero no se corrige el documento de la fuente?</summary><p>La ingesta siguiente detecta la diferencia entre la fuente y el manifiesto y los vuelve a crear.</p></details><details><summary>Tras un <code>DELETE</code>, ninguna búsqueda devuelve la fila. ¿Está borrada?</summary><p>No necesariamente: es un borrado lógico. En PostgreSQL permanece hasta un <code>VACUUM</code> o una reconstrucción del índice, y el <code>autovacuum</code> por omisión no se dispara con tres filas en una tabla de 52.000.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué es el control de concurrencia multiversión (MVCC) de PostgreSQL y por qué una fila borrada deja una «tupla muerta» en lugar de desaparecer?<small>Pista: busca «PostgreSQL MVCC dead tuples».</small></li><li>¿Qué guarda el registro de escritura anticipada (<i>write-ahead log</i>, WAL) de PostgreSQL y qué significa para un dato que ya se borró de la tabla?<small>Pista: busca «PostgreSQL write-ahead log contents».</small></li><li>¿Qué es la captura de cambios de datos (<i>change data capture</i>, CDC) y qué ventaja tiene sobre un barrido periódico de la fuente?<small>Pista: busca «change data capture log-based Debezium».</small></li><li>¿Qué es un segmento de Lucene y cuándo se fusionan (<i>merge</i>) los segmentos que tienen documentos borrados?<small>Pista: busca «Lucene segment merge deleted documents».</small></li><li>¿Qué es MinHash y cómo detecta casi duplicados sin comparar todos los pares de documentos?<small>Pista: busca «MinHash near duplicate detection».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://github.com/pgvector/pgvector" target="_blank" rel="noopener">pgvector <small>la extensión de PostgreSQL: borrado, índices HNSW, <code>VACUUM</code> y construcción concurrente, en inglés</small></a><a class="vid" href="https://www.postgresql.org/docs/current/sql-vacuum.html" target="_blank" rel="noopener">PostgreSQL: VACUUM <small>qué limpia y qué no, y cuándo reescribe la tabla, en inglés</small></a><a class="vid" href="https://www.postgresql.org/docs/current/runtime-config-autovacuum.html" target="_blank" rel="noopener">PostgreSQL: parámetros de autovacuum <small>los umbrales por omisión, en inglés</small></a><a class="vid" href="https://www.sqlite.org/fts5.html" target="_blank" rel="noopener">SQLite FTS5 <small>los comandos <code>optimize</code>, <code>rebuild</code> y <code>secure-delete</code>, en inglés</small></a><a class="vid" href="https://qdrant.tech/documentation/concepts/optimizer/" target="_blank" rel="noopener">Qdrant: el optimizador de vacío <small>cómo y cuándo se eliminan los puntos borrados, en inglés</small></a><a class="vid" href="https://qdrant.tech/documentation/concepts/collections/" target="_blank" rel="noopener">Qdrant: alias de colección <small>el cambio atómico de alias para el azul y verde, en inglés</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+  const $=s=>document.querySelector('[id="08-lab-1"] '+s);
+  const F=[
+    {id:'POL-FIN-012 v3',desde:'15-1-2026',hasta:'31-1-2027',d:'2026-01-15',h:'2027-01-31',v:[.9,.9,.9,0,0],monto:50},
+    {id:'POL-FIN-012 v4',desde:'1-2-2027',hasta:'vigente',d:'2027-02-01',h:null,v:[.7,.7,.8,.8,.5],monto:100},
+    {id:'POL-FIN-020 (reconexión)',desde:'1-3-2026',hasta:'vigente',d:'2026-03-01',h:null,v:[.1,0,.4,.3,0],monto:null},
+    {id:'MAN-AT-021 (reclamos)',desde:'1-6-2026',hasta:'vigente',d:'2026-06-01',h:null,v:[.5,.4,0,0,.4],monto:null}];
+  const Q={
+    1:{v:[1,1,1,0,.1],fecha:'2027-03-01',tipo:'monto',ok:'100 USD'},
+    2:{v:[.8,.2,.2,1,.1],fecha:'2027-03-01',tipo:'comercio',ok:'nota de crédito en la factura siguiente'},
+    3:{v:[1,1,1,0,0],fecha:'2027-01-20',tipo:'monto',ok:'50 USD'}};
+  const cos=(a,b)=>{let s=0,x=0,y=0;for(let i=0;i<a.length;i++){s+=a[i]*b[i];x+=a[i]*a[i];y+=b[i]*b[i];}return s/Math.sqrt(x*y);};
+  const f3=n=>n.toFixed(3).replace('.',',');
+  function pintar(){
+    const e=$('#rg08a-e').value,q=Q[$('#rg08a-q').value];
+    let lista=F.map((f,i)=>({f,i,s:cos(q.v,f.v),estado:'en el índice'}));
+    if(e==='b')lista=lista.filter(r=>r.i!==0);
+    if(e==='d')lista=lista.filter(r=>r.i!==1);
+    const todos=lista.slice();
+    if(e==='c')lista=lista.filter(r=>r.f.d<=q.fecha&&(r.f.h===null||q.fecha<=r.f.h));
+    lista.sort((a,b)=>b.s-a.s);
+    const top=lista[0];
+    let filas=F.map((f,i)=>{
+      const r=todos.find(x=>x.i===i);
+      if(!r)return `<tr class="fuera"><td>${f.id}</td><td>${f.desde} a ${f.hasta}</td><td>—</td><td class="rg08a-e">no está en el índice</td></tr>`;
+      const enLista=lista.includes(r);
+      let est='queda abajo',c='';
+      if(!enLista){est='excluido por la fecha';c='fuera';}
+      else if(r===top){est='MEJOR: llega primero';c='top';}
+      return `<tr class="${c}"><td>${f.id}</td><td>${f.desde} a ${f.hasta}</td><td><div class="rg08a-b"><i style="width:${Math.round(r.s*100)}%"></i></div>${f3(r.s)}</td><td class="rg08a-e">${est}</td></tr>`;
+    });
+    $('#rg08a-tb').innerHTML=filas.join('');
+    let resp,ok=false;
+    if(!top||top.s<.35)resp='«no lo encuentro»';
+    else if(q.tipo==='comercio'){if(top.f.v[3]>=.3){resp='nota de crédito en la factura siguiente';ok=true;}else resp='«no encuentro la regla para comercios»';}
+    else{resp=top.f.monto?top.f.monto+' USD':'«no lo encuentro»';ok=(resp===q.ok);}
+    const msg=ok?`<b class="ok">Respuesta correcta: ${resp}.</b> `:`<b class="warn">Respuesta equivocada: ${resp}. Debía ser ${q.ok}.</b> `;
+    let nota='';
+    if(e==='a'&&$('#rg08a-q').value==='1')nota='Con las dos versiones sin vigencia, gana la que más se parece a la pregunta, no la vigente.';
+    else if(e==='a'&&$('#rg08a-q').value==='3')nota='Acierta solo por casualidad: el sistema no sabe de fechas y la versión 3 se parecía más.';
+    else if(e==='a')nota='Acierta porque solo la versión 4 habla de comercios.';
+    else if(e==='b'&&$('#rg08a-q').value==='3')nota='Reemplazar sirve para hoy, pero borró lo que regía en enero: la auditoría no se puede responder.';
+    else if(e==='b')nota='Reemplazar evita el error de hoy.';
+    else if(e==='c')nota='El filtro de vigencia deja pasar solo la versión que regía en la fecha de la pregunta.';
+    else if(e==='d')nota='El índice sigue con la política vieja: no corrió la ingesta que detecta el cambio de huella.';
+    $('#rg08a-out span').innerHTML=msg+nota;
+  }
+  document.querySelectorAll('[id="08-lab-1"] select').forEach(x=>{x.addEventListener('change',pintar);x.addEventListener('input',pintar);});
+  pintar();
+})();
+</script>
+<script>
+(function(){
+  const R=document.querySelector('[id="08-lab-2"]');
+  const $=s=>R.querySelector(s);
+  let noche=false;
+  const BUS={nombre:['MAN-AT-087#07','MAN-AT-087#08'],cli:['MAN-AT-087#07','MAN-AT-087#09'],tel:['MAN-AT-087#07','MAN-AT-087#09']};
+  function estado(){
+    const c1=$('#rg08b-1').checked,c2=$('#rg08b-2').checked,c3=$('#rg08b-3').checked,c4=$('#rg08b-4').checked;
+    let frag;
+    if(noche&&!c1)frag='vivo';
+    else if(c2||(c1&&noche))frag=(c3||c4)?'limpio':'logico';
+    else frag='vivo';
+    return {c1,frag,resucito:noche&&!c1&&(c2||c3||c4)};
+  }
+  function fila(nombre,clase,busca,disco){return `<tr class="${clase}"><td>${nombre}</td><td>${busca}</td><td class="rg08b-e">${disco}</td></tr>`;}
+  function pintar(){
+    const s=estado(),b=$('#rg08b-b').value;
+    const dev=s.frag==='vivo';
+    const textoBusca=dev?(b==='vec'?'devuelve <b>MAN-AT-087#07</b> entre los 3 más cercanos':'devuelve '+BUS[b].join(' y ')):'no devuelve nada';
+    const d=s.frag==='vivo'?'sí':(s.frag==='logico'?'entradas muertas':'no');
+    const clase=s.frag;
+    let filas='';
+    filas+=fila('Fuente: <code>MAN-AT-087</code>',s.c1?'limpio':'vivo',s.c1?'versión 2, sin sus datos':'versión 1, con sus datos',s.c1?'limpia':'con sus datos');
+    filas+=fila('Fragmentos (3 filas de la tabla)',clase,textoBusca,d);
+    filas+=fila('Vectores (3 en el HNSW)',clase,b==='vec'?textoBusca:(dev?'los 3 vecinos más cercanos incluyen los suyos':'ninguno de los 3 más cercanos es suyo'),d);
+    filas+=fila('Texto completo (índice GIN)',clase,b==='vec'?(dev?'sus fragmentos están indexados':'sin sus palabras'):textoBusca,d);
+    filas+=fila('Trazas, caché semántica y respaldo','fuera','fuera del alcance de este laboratorio','capítulo 14');
+    $('#rg08b-tb').innerHTML=filas;
+    const copias=(s.c1?0:1)+(dev?3:0);
+    let msg='';
+    if(s.resucito)msg+='<b class="warn">La ingesta de la noche volvió a crear los fragmentos: la fuente todavía tenía sus datos.</b> ';
+    msg+=dev||!s.c1?'<b class="warn">Prueba de borrado: FALLA.</b> '+(dev?'Una búsqueda todavía devuelve sus datos.':'Las búsquedas no devuelven nada, pero la fuente todavía los tiene y la próxima ingesta los traerá de vuelta.'):'<b class="ok">Prueba de borrado: APROBADA.</b> Ninguna búsqueda devuelve sus datos.';
+    msg+=` Copias del índice con datos: ${copias} de 4 (fuente, fragmentos, vectores, texto).`;
+    if(s.frag==='logico')msg+=' En el disco siguen presentes: es un borrado lógico hasta el <code>VACUUM</code> o la reconstrucción.';
+    if(s.frag==='limpio')msg+=' Las entradas muertas ya se eliminaron.';
+    if(s.frag==='vivo'&&!s.c1&&!$('#rg08b-2').checked&&($('#rg08b-3').checked||$('#rg08b-4').checked))msg+=' El <code>VACUUM</code> no limpia filas que todavía están vivas.';
+    $('#rg08b-out span').innerHTML=msg;
+  }
+  R.querySelectorAll('input,select').forEach(x=>{x.addEventListener('change',pintar);x.addEventListener('input',pintar);});
+  $('#rg08b-n').addEventListener('click',()=>{noche=true;pintar();});
+  $('#rg08b-r').addEventListener('click',()=>{noche=false;R.querySelectorAll('input[type=checkbox]').forEach(x=>x.checked=false);pintar();});
+  pintar();
+})();
+</script>
+</body>
+</html>

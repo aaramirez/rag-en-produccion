@@ -1,0 +1,911 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bases vectoriales · RAG en producción · RAG en producción</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Cómo construir, asegurar y operar un sistema de generación aumentada por recuperación (RAG) que responde con los documentos de la empresa: las opciones de implementación (servicio administrado, plataforma abierta, framework o a la medida), la evaluación primero, la tubería de indexación (documentos, partición, embeddings, base vectorial, frescura), la tubería de consulta (búsqueda híbrida, reordenamiento, reescritura, citas, RAG agéntico y GraphRAG) y la seguridad y la privacidad de punta a punta: permisos, datos personales, borrado, ataques y operación.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="bases-vectoriales">
+<header class="topbar"><a class="brand" href="index.html">RAG en <b>producción</b></a><span class="eyebrow">Curso visual e interactivo · Datos e inteligencia artificial</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 07 DE 16</span><h1>La base vectorial por dentro: índices, filtros, inquilinos y cuantización</h1><p class="lede">Una base vectorial se elige casi siempre por un gráfico de velocidad, y casi siempre se sufre por otra cosa: un filtro que devuelve menos resultados de los pedidos, un índice que nadie sabe reconstruir o un respaldo que guarda lo que debía borrarse. Este capítulo abre el índice (HNSW e IVF), muestra por qué filtrar lo cambia todo y deja escrito cómo se separan las áreas, qué es una copia y qué es la fuente de verdad.</p><p class="descargas"><a href="07-bases-vectoriales.md" download>Descargar en Markdown (.md)</a><a href="curso-completo.md" download>El curso completo (.md)</a></p></header>
+<section><h2>Búsqueda exacta y aproximada: por qué no se compara contra todo</h2><div class="prose"><p>Viernes 23 de abril de 2027. Rubén Aldana llega a la reunión con Valeria Quintero con una sola diapositiva: dos barras. La primera dice «búsqueda exacta, 52.000 fragmentos: 12 ms». «Antes de pedirte un índice», dice, «quiero que veas que no lo necesitamos para esta escala.» Valeria levanta una ceja. «Entonces, ¿para qué es el ADR (<i>Architecture Decision Record</i>, registro de decisión de arquitectura)?»</p></div><div class="analogia"><b>Imagínalo así</b><p>Buscar en una biblioteca por orden de estantes, mirando cada libro, siempre encuentra lo que existe, pero tarda más cuanto más grande es la biblioteca. Un índice es el plano que dice «los libros de contabilidad están en esa ala»: se llega rápido, aunque a veces el plano manda a un pasillo y el libro estaba en el de al lado. Rapidez a cambio de un poco de certeza: eso es un índice aproximado.</p></div><div class="prose"><p>La <b>búsqueda exacta</b> (<i>exact search</i>, <i>brute force</i>, en las bases llamada <i>flat</i>) compara la pregunta contra todos los vectores y devuelve los más cercanos de verdad. Es simple, no necesita construir nada y no se equivoca. Su costo crece en línea con el número de vectores: el doble de fragmentos, el doble de tiempo. Para medirlo, la práctica de este capítulo multiplica una matriz de 52.000 × 1.024 por un vector con NumPy; en la computadora donde se escribió esto tardó una mediana de 12 ms. A la escala de la empresa ficticia, la búsqueda exacta es viable, y es un dato que casi nadie mide antes de comprar una base.</p><p>Entonces, ¿por qué un índice? Hay tres razones honestas. La primera es el crecimiento: 52.000 fragmentos son los de hoy, y cada fuente nueva, cada versión conservada y cada cambio de partición los multiplica, con la misma latencia exigida (p95 de 3 s para toda la consulta). La segunda, la concurrencia: 12 ms de cómputo por consulta no escalan a muchas consultas a la vez. La tercera, que el índice aproximado es lo que traen todas las bases, y conviene entenderlo porque se rompe de formas que la búsqueda exacta no conoce, sobre todo con filtros. Y una cuarta, que sirve para el resto del capítulo: la búsqueda exacta queda como <b>referencia</b>. Para saber si el índice aproximado se equivoca se compara con ella.</p><p>Los dos índices más usados, <b>HNSW</b> (<i>Hierarchical Navigable Small World</i>, mundo pequeño navegable jerárquico) e <b>IVF</b> (<i>inverted file</i>, archivo invertido), se explican en la sección siguiente. Un <b>vecino más cercano aproximado</b> (<i>approximate nearest neighbor</i>, <b>ANN</b>) es justo eso: una búsqueda que devuelve vecinos muy cercanos, sin garantizar que sean los más cercanos, a cambio de mirar una fracción del índice. La calidad se mide con la <b>exhaustividad</b> (<i>recall</i>) del índice: de los diez vecinos que devolvería la búsqueda exacta, cuántos devuelve el índice. No es la exhaustividad del RAG (que el fragmento correcto esté entre los cinco primeros): es una exhaustividad de la base, previa y distinta, y hay que cuidar no mezclarlas.</p></div><figure class="fig fig-comparacion" id="07-diagrama-1"><div class="lienzo"><svg viewBox="0 0 400 702" role="img" aria-label="Dos maneras de encontrar los vecinos de una pregunta. A la izquierda, la búsqueda exacta compara la pregunta con todos los vectores: en el ejemplo de juguete son 3.000 distancias y el resultado es exacto. A la derecha, la búsqueda aproximada con un índice HNSW recorre solo unos cientos de vectores, 167 con ef igual a 40, y encuentra el 80 % de los vecinos exactos; con ef 160 llega al 98 % con 541 distancias. Más cuidado al recorrer cuesta más pasos.">
+<defs><marker id="c07d1-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="10" y="20" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="start">EXACTA: COMPARA CONTRA TODO. APROXIMADA:</text>
+<text x="10" y="34" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="start">RECORRE UN CAMINO</text>
+<rect x="20" y="54" width="360" height="230" rx="8" class="caja"/>
+<text x="200" y="76" class="t t-xs t-b k-oper" style="font-size:11px" text-anchor="middle">EXACTA (FLAT)</text>
+<path d="M196 178L156 165" class="ln" style="stroke-width:0.4"/>
+<path d="M196 178L88 189" class="ln" style="stroke-width:0.4"/>
+<path d="M196 178L281 127" class="ln" style="stroke-width:0.4"/>
+<path d="M196 178L82 105" class="ln" style="stroke-width:0.4"/>
+<path d="M196 178L46 190" class="ln" style="stroke-width:0.4"/>
+<path d="M196 178L317 162" class="ln" style="stroke-width:0.4"/>
+<path d="M196 178L66 144" class="ln" style="stroke-width:0.4"/>
+<path d="M196 178L302 225" class="ln" style="stroke-width:0.4"/>
+<path d="M196 178L220 158" class="ln" style="stroke-width:0.4"/>
+<path d="M196 178L124 115" class="ln" style="stroke-width:0.4"/>
+<path d="M196 178L170 142" class="ln" style="stroke-width:0.4"/>
+<path d="M196 178L49 252" class="ln" style="stroke-width:0.4"/>
+<path d="M196 178L169 157" class="ln" style="stroke-width:0.4"/>
+<path d="M196 178L135 130" class="ln" style="stroke-width:0.4"/>
+<path d="M196 178L194 162" class="ln" style="stroke-width:0.4"/>
+<path d="M196 178L226 110" class="ln" style="stroke-width:0.4"/>
+<path d="M196 178L346 174" class="ln" style="stroke-width:0.4"/>
+<path d="M196 178L234 217" class="ln" style="stroke-width:0.4"/>
+<path d="M196 178L163 133" class="ln" style="stroke-width:0.4"/>
+<path d="M196 178L162 209" class="ln" style="stroke-width:0.4"/>
+<path d="M196 178L179 110" class="ln" style="stroke-width:0.4"/>
+<path d="M196 178L316 164" class="ln" style="stroke-width:0.4"/>
+<path d="M196 178L39 162" class="ln" style="stroke-width:0.4"/>
+<path d="M196 178L329 167" class="ln" style="stroke-width:0.4"/>
+<path d="M196 178L296 137" class="ln" style="stroke-width:0.4"/>
+<path d="M196 178L247 196" class="ln" style="stroke-width:0.4"/>
+<path d="M196 178L342 161" class="ln" style="stroke-width:0.4"/>
+<path d="M196 178L256 203" class="ln" style="stroke-width:0.4"/>
+<path d="M196 178L118 147" class="ln" style="stroke-width:0.4"/>
+<path d="M196 178L192 154" class="ln" style="stroke-width:0.4"/>
+<path d="M196 178L58 108" class="ln" style="stroke-width:0.4"/>
+<path d="M196 178L59 206" class="ln" style="stroke-width:0.4"/>
+<path d="M196 178L179 220" class="ln" style="stroke-width:0.4"/>
+<path d="M196 178L309 253" class="ln" style="stroke-width:0.4"/>
+<path d="M196 178L277 175" class="ln" style="stroke-width:0.4"/>
+<path d="M196 178L110 138" class="ln" style="stroke-width:0.4"/>
+<path d="M196 178L70 193" class="ln" style="stroke-width:0.4"/>
+<path d="M196 178L139 250" class="ln" style="stroke-width:0.4"/>
+<path d="M196 178L261 158" class="ln" style="stroke-width:0.4"/>
+<path d="M196 178L130 179" class="ln" style="stroke-width:0.4"/>
+<path d="M196 178L259 238" class="ln" style="stroke-width:0.4"/>
+<path d="M196 178L200 250" class="ln" style="stroke-width:0.4"/>
+<path d="M196 178L321 138" class="ln" style="stroke-width:0.4"/>
+<path d="M196 178L201 113" class="ln" style="stroke-width:0.4"/>
+<path d="M196 178L67 146" class="ln" style="stroke-width:0.4"/>
+<path d="M196 178L178 237" class="ln" style="stroke-width:0.4"/>
+<circle cx="156" cy="165" r="3.5" class="c-red" />
+<circle cx="88" cy="189" r="3.5" class="c-red" />
+<circle cx="281" cy="127" r="3.5" class="c-red" />
+<circle cx="82" cy="105" r="3.5" class="c-red" />
+<circle cx="46" cy="190" r="3.5" class="c-red" />
+<circle cx="317" cy="162" r="3.5" class="c-red" />
+<circle cx="66" cy="144" r="3.5" class="c-red" />
+<circle cx="302" cy="225" r="3.5" class="c-red" />
+<circle cx="220" cy="158" r="3.5" class="c-red" />
+<circle cx="124" cy="115" r="3.5" class="c-red" />
+<circle cx="170" cy="142" r="3.5" class="c-red" />
+<circle cx="49" cy="252" r="3.5" class="c-red" />
+<circle cx="169" cy="157" r="3.5" class="c-red" />
+<circle cx="135" cy="130" r="3.5" class="c-red" />
+<circle cx="194" cy="162" r="3.5" class="c-red" />
+<circle cx="226" cy="110" r="3.5" class="c-red" />
+<circle cx="346" cy="174" r="3.5" class="c-red" />
+<circle cx="234" cy="217" r="3.5" class="c-red" />
+<circle cx="163" cy="133" r="3.5" class="c-red" />
+<circle cx="162" cy="209" r="3.5" class="c-red" />
+<circle cx="179" cy="110" r="3.5" class="c-red" />
+<circle cx="316" cy="164" r="3.5" class="c-red" />
+<circle cx="39" cy="162" r="3.5" class="c-red" />
+<circle cx="329" cy="167" r="3.5" class="c-red" />
+<circle cx="296" cy="137" r="3.5" class="c-red" />
+<circle cx="247" cy="196" r="3.5" class="c-red" />
+<circle cx="342" cy="161" r="3.5" class="c-red" />
+<circle cx="256" cy="203" r="3.5" class="c-red" />
+<circle cx="118" cy="147" r="3.5" class="c-red" />
+<circle cx="192" cy="154" r="3.5" class="c-red" />
+<circle cx="58" cy="108" r="3.5" class="c-red" />
+<circle cx="59" cy="206" r="3.5" class="c-red" />
+<circle cx="179" cy="220" r="3.5" class="c-red" />
+<circle cx="309" cy="253" r="3.5" class="c-red" />
+<circle cx="277" cy="175" r="3.5" class="c-red" />
+<circle cx="110" cy="138" r="3.5" class="c-red" />
+<circle cx="70" cy="193" r="3.5" class="c-red" />
+<circle cx="139" cy="250" r="3.5" class="c-red" />
+<circle cx="261" cy="158" r="3.5" class="c-red" />
+<circle cx="130" cy="179" r="3.5" class="c-red" />
+<circle cx="259" cy="238" r="3.5" class="c-red" />
+<circle cx="200" cy="250" r="3.5" class="c-red" />
+<circle cx="321" cy="138" r="3.5" class="c-red" />
+<circle cx="201" cy="113" r="3.5" class="c-red" />
+<circle cx="67" cy="146" r="3.5" class="c-red" />
+<circle cx="178" cy="237" r="3.5" class="c-red" />
+<circle cx="196" cy="178" r="7" class="c-apl" />
+<rect x="20" y="294" width="360" height="68" rx="8" class="caja"/>
+<text x="200" y="316" class="t t-s t-b" style="font-size:13px" text-anchor="middle">3.000 distancias por consulta</text>
+<text x="200" y="336" class="t t-s" style="font-size:12px" text-anchor="middle">resultado exacto</text>
+<text x="200" y="352" class="t t-s" style="font-size:12px" text-anchor="middle">(52.000 × 1.024 en 12 ms en una computadora común)</text>
+<rect x="20" y="384" width="360" height="230" rx="8" class="caja"/>
+<text x="200" y="406" class="t t-xs t-b k-tra" style="font-size:11px" text-anchor="middle">APROXIMADA (HNSW)</text>
+<circle cx="164" cy="495" r="3.5" class="caja" />
+<circle cx="96" cy="519" r="3.5" class="caja" />
+<circle cx="289" cy="457" r="3.5" class="caja" />
+<circle cx="90" cy="435" r="3.5" class="caja" />
+<circle cx="54" cy="520" r="3.5" class="caja" />
+<circle cx="325" cy="492" r="3.5" class="caja" />
+<circle cx="74" cy="474" r="3.5" class="caja" />
+<circle cx="310" cy="555" r="3.5" class="caja" />
+<circle cx="228" cy="488" r="3.5" class="caja" />
+<circle cx="132" cy="445" r="3.5" class="caja" />
+<circle cx="178" cy="472" r="3.5" class="caja" />
+<circle cx="57" cy="582" r="3.5" class="caja" />
+<circle cx="177" cy="487" r="3.5" class="caja" />
+<circle cx="143" cy="460" r="3.5" class="caja" />
+<circle cx="202" cy="492" r="3.5" class="caja" />
+<circle cx="234" cy="440" r="3.5" class="caja" />
+<circle cx="354" cy="504" r="3.5" class="caja" />
+<circle cx="242" cy="547" r="3.5" class="caja" />
+<circle cx="171" cy="463" r="3.5" class="caja" />
+<circle cx="170" cy="539" r="3.5" class="caja" />
+<circle cx="187" cy="440" r="3.5" class="caja" />
+<circle cx="324" cy="494" r="3.5" class="caja" />
+<circle cx="47" cy="492" r="3.5" class="caja" />
+<circle cx="337" cy="497" r="3.5" class="caja" />
+<circle cx="304" cy="467" r="3.5" class="caja" />
+<circle cx="255" cy="526" r="3.5" class="caja" />
+<circle cx="350" cy="491" r="3.5" class="caja" />
+<circle cx="264" cy="533" r="3.5" class="caja" />
+<circle cx="126" cy="477" r="3.5" class="caja" />
+<circle cx="200" cy="484" r="3.5" class="caja" />
+<circle cx="66" cy="438" r="3.5" class="caja" />
+<circle cx="67" cy="536" r="3.5" class="caja" />
+<circle cx="187" cy="550" r="3.5" class="caja" />
+<circle cx="317" cy="583" r="3.5" class="caja" />
+<circle cx="285" cy="505" r="3.5" class="caja" />
+<circle cx="118" cy="468" r="3.5" class="caja" />
+<circle cx="78" cy="523" r="3.5" class="caja" />
+<circle cx="147" cy="580" r="3.5" class="caja" />
+<circle cx="269" cy="488" r="3.5" class="caja" />
+<circle cx="138" cy="509" r="3.5" class="caja" />
+<circle cx="267" cy="568" r="3.5" class="caja" />
+<circle cx="208" cy="580" r="3.5" class="caja" />
+<circle cx="329" cy="468" r="3.5" class="caja" />
+<circle cx="209" cy="443" r="3.5" class="caja" />
+<circle cx="75" cy="476" r="3.5" class="caja" />
+<circle cx="186" cy="567" r="3.5" class="caja" />
+<circle cx="334" cy="438" r="4.5" class="c-tra" />
+<path d="M334 438L274 478" class="ln s-tra" style="stroke-width:1.8"/>
+<circle cx="274" cy="478" r="4.5" class="c-tra" />
+<path d="M274 478L234 498" class="ln s-tra" style="stroke-width:1.8"/>
+<circle cx="234" cy="498" r="4.5" class="c-tra" />
+<path d="M234 498L202 492" class="ln s-tra" style="stroke-width:1.8"/>
+<circle cx="202" cy="492" r="4.5" class="c-tra" />
+<path d="M202 492L200 484" class="ln s-tra" style="stroke-width:1.8"/>
+<circle cx="200" cy="484" r="4.5" class="c-tra" />
+<circle cx="177" cy="487" r="4.5" class="c-tra" />
+<circle cx="164" cy="495" r="4.5" class="c-tra" />
+<circle cx="228" cy="488" r="4.5" class="c-tra" />
+<circle cx="178" cy="472" r="4.5" class="c-tra" />
+<circle cx="196" cy="508" r="7" class="c-apl" />
+<rect x="20" y="624" width="360" height="68" rx="8" class="caja"/>
+<text x="200" y="646" class="t t-s t-b" style="font-size:13px" text-anchor="middle">~170 a ~540 distancias por consulta</text>
+<text x="200" y="666" class="t t-s" style="font-size:12px" text-anchor="middle">ef 40: 0,80 · ef 160: 0,98 de exhaustividad</text>
+<text x="200" y="682" class="t t-s" style="font-size:12px" text-anchor="middle">se paga con pasos de más, no con espacio</text>
+</svg></div><figcaption><b>Exacta: compara contra todo. Aproximada: recorre un camino.</b> A la izquierda, la búsqueda exacta traza una distancia a cada vector: en el juguete de la práctica son 3.000, y el resultado es exacto. A la derecha, un índice HNSW salta por el grafo y visita solo unos cientos de vectores: con <code>ef</code> 40 encuentra el 80 % de los vecinos exactos con 167 distancias; con <code>ef</code> 160, el 98 % con 541. El esfuerzo extra se paga en pasos, no en espacio.</figcaption></figure></section>
+<section><h2>HNSW e IVF: dos índices aproximados y sus perillas</h2><div class="prose"><p>Los dos índices que se encuentran en casi toda base vectorial son <b>HNSW</b> e <b>IVF</b>.</p><p><b>HNSW</b>, propuesto por Malkov y Yashunin (<a href="https://arxiv.org/abs/1603.09320" target="_blank" rel="noopener">arXiv 1603.09320</a>), construye un grafo en el que cada vector se conecta con sus vecinos cercanos, y lo organiza en capas. Cada vector nuevo recibe una capa máxima al azar con una distribución que hace que pocos lleguen arriba. La capa de arriba tiene pocos nodos y saltos largos, como los vuelos entre ciudades; la de abajo tiene todos y saltos cortos, como las calles. La búsqueda entra por la capa más alta, avanza al vecino más cercano a la pregunta, baja una capa cuando no mejora y repite. En la capa base mantiene una lista de candidatos y devuelve los mejores. Es la misma idea que ir de una ciudad a otra: primero el avión, después el tren, al final a pie.</p></div><figure class="fig fig-esquema" id="07-diagrama-2"><div class="lienzo"><svg viewBox="0 0 400 510" role="img" aria-label="Las capas de un HNSW. La capa 2, arriba, tiene pocos nodos y saltos largos; la capa 1 tiene más; la capa 0, abajo, tiene todos los vectores con vecinos cercanos. La búsqueda entra por un nodo de la capa más alta, avanza al vecino más cercano a la pregunta, baja una capa en cuanto no mejora y repite. En la capa 0 mantiene una lista de ef candidatos y devuelve los k mejores. Las perillas: m, vecinos por nodo; ef_construction, candidatos al construir; ef_search, candidatos al buscar.">
+<defs><marker id="c07d2-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="10" y="20" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="start">HNSW: DE LOS SALTOS LARGOS A LOS VECINOS</text>
+<text x="10" y="34" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="start">CERCANOS</text>
+<rect x="10" y="54" width="380" height="80" rx="8" class="caja"/>
+<text x="18" y="70" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="start">capa 2</text>
+<path d="M77.6 100L212 100" class="ln" style="stroke-width:1.2"/>
+<path d="M212 100L327.2 100" class="ln" style="stroke-width:1.2"/>
+<circle cx="78" cy="100" r="5" class="caja"/>
+<circle cx="212" cy="100" r="5" class="caja"/>
+<circle cx="327" cy="100" r="5" class="caja"/>
+<rect x="10" y="144" width="380" height="80" rx="8" class="caja"/>
+<text x="18" y="160" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="start">capa 1</text>
+<path d="M53.6 190L111.2 190" class="ln" style="stroke-width:1.2"/>
+<path d="M111.2 190L173.6 190" class="ln" style="stroke-width:1.2"/>
+<path d="M173.6 190L236 190" class="ln" style="stroke-width:1.2"/>
+<path d="M236 190L288.8 190" class="ln" style="stroke-width:1.2"/>
+<path d="M288.8 190L346.4 190" class="ln" style="stroke-width:1.2"/>
+<circle cx="54" cy="190" r="5" class="caja"/>
+<circle cx="111" cy="190" r="5" class="caja"/>
+<circle cx="174" cy="190" r="5" class="caja"/>
+<circle cx="236" cy="190" r="5" class="caja"/>
+<circle cx="289" cy="190" r="5" class="caja"/>
+<circle cx="346" cy="190" r="5" class="caja"/>
+<rect x="10" y="234" width="380" height="96" rx="8" class="caja"/>
+<text x="18" y="250" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="start">capa 0</text>
+<path d="M39.2 280L72.8 280" class="ln" style="stroke-width:1.2"/>
+<path d="M72.8 280L106.4 280" class="ln" style="stroke-width:1.2"/>
+<path d="M106.4 280L140 280" class="ln" style="stroke-width:1.2"/>
+<path d="M140 280L173.6 280" class="ln" style="stroke-width:1.2"/>
+<path d="M173.6 280L207.2 280" class="ln" style="stroke-width:1.2"/>
+<path d="M207.2 280L236 280" class="ln" style="stroke-width:1.2"/>
+<path d="M236 280L269.6 280" class="ln" style="stroke-width:1.2"/>
+<path d="M269.6 280L303.2 280" class="ln" style="stroke-width:1.2"/>
+<path d="M303.2 280L332 280" class="ln" style="stroke-width:1.2"/>
+<path d="M332 280L360.8 280" class="ln" style="stroke-width:1.2"/>
+<circle cx="39" cy="280" r="5" class="caja"/>
+<circle cx="73" cy="280" r="5" class="caja"/>
+<circle cx="106" cy="280" r="5" class="caja"/>
+<circle cx="140" cy="280" r="5" class="caja"/>
+<circle cx="174" cy="280" r="5" class="caja"/>
+<circle cx="207" cy="280" r="5" class="caja"/>
+<circle cx="236" cy="280" r="5" class="caja"/>
+<circle cx="270" cy="280" r="5" class="caja"/>
+<circle cx="303" cy="280" r="5" class="caja"/>
+<circle cx="332" cy="280" r="5" class="caja"/>
+<circle cx="361" cy="280" r="5" class="caja"/>
+<path d="M77.6 100L212 100" class="ln s-apl" style="stroke-width:3"/>
+<path d="M212 100L236 190" class="ln ln-d" style="stroke-width:2.2" marker-end="url(#c07d2-m)"/>
+<path d="M236 190L236 280" class="ln ln-d" style="stroke-width:2.2" marker-end="url(#c07d2-m)"/>
+<path d="M236 280L269.6 280" class="ln s-apl" style="stroke-width:3"/>
+<circle cx="78" cy="100" r="7" class="c-apl"/>
+<circle cx="212" cy="100" r="7" class="c-apl"/>
+<circle cx="236" cy="190" r="7" class="c-apl"/>
+<circle cx="236" cy="280" r="7" class="c-apl"/>
+<circle cx="270" cy="280" r="7" class="c-apl"/>
+<circle cx="207" cy="280" r="7" class="c-tra"/>
+<circle cx="303" cy="280" r="7" class="c-tra"/>
+<text x="77.6" y="88" class="t t-xs t-b k-apl" style="font-size:11px" text-anchor="middle">entrada</text>
+<text x="207.2" y="306" class="t t-xs k-tra" style="font-size:11px" text-anchor="middle">candidato</text>
+<text x="269.6" y="320" class="t t-xs t-b k-apl" style="font-size:11px" text-anchor="middle">más cercano</text>
+<rect x="10" y="346" width="380" height="46" rx="8" class="caja"/>
+<text x="200" y="365" class="t t-s t-b" style="font-size:13px" text-anchor="middle">m</text>
+<text x="200" y="385" class="t t-s" style="font-size:12px" text-anchor="middle">vecinos por nodo (16 en pgvector)</text>
+<rect x="10" y="400" width="380" height="46" rx="8" class="caja"/>
+<text x="200" y="419" class="t t-s t-b" style="font-size:13px" text-anchor="middle">ef_construction</text>
+<text x="200" y="439" class="t t-s" style="font-size:12px" text-anchor="middle">candidatos al construir (64)</text>
+<rect x="10" y="454" width="380" height="46" rx="8" class="caja"/>
+<text x="200" y="473" class="t t-s t-b" style="font-size:13px" text-anchor="middle">ef_search</text>
+<text x="200" y="493" class="t t-s" style="font-size:12px" text-anchor="middle">candidatos al buscar (40)</text>
+</svg></div><figcaption><b>HNSW: de los saltos largos a los vecinos cercanos.</b> La capa 2, arriba, tiene pocos nodos; la capa 1 tiene más; la capa 0 los tiene todos. El camino rosa entra por el nodo de entrada, avanza al vecino más cercano de la pregunta, baja cuando no mejora y en la capa 0 explora los candidatos. Abajo, las tres perillas: <code>m</code> (vecinos por nodo), <code>ef_construction</code> (candidatos al construir) y <code>ef_search</code> (candidatos al buscar).</figcaption></figure><div class="prose"><p>Tiene tres perillas, con los valores por omisión de la documentación de pgvector entre paréntesis:</p><ul><li><b><code>m</code></b> (16): el máximo de conexiones de cada nodo por capa (en el artículo original, el doble en la capa base). Más conexiones, más memoria y mejor exhaustividad, y un índice más lento de construir.</li><li><b><code>ef_construction</code></b> (64): cuántos candidatos se evalúan al insertar cada vector. Más alto da un grafo mejor y una construcción más lenta; se paga una vez.</li><li><b><code>ef_search</code></b> (40 en pgvector, <code>hnsw.ef_search</code>): cuántos candidatos se mantienen al buscar. Es la perilla que se mueve en producción, consulta por consulta, para cambiar exhaustividad por latencia.</li></ul><p><b>IVF</b> hace otra cosa: agrupa los vectores en <b>listas</b> (<i>lists</i>), cada una alrededor de un centroide, y al buscar compara la pregunta con los centroides y mira solo las <code>probes</code> listas más cercanas. Es más simple y más chico que HNSW, se construye más rápido y exige tener datos antes de crearlo, porque los centroides salen de los datos. Si el vecino verdadero cayó en una lista que no se visitó, se pierde. pgvector, que lo llama IVFFlat, sugiere <code>lists</code> igual a filas / 1.000 hasta un millón de filas y raíz de filas para más; y desde la versión 1.0.0 la cantidad de listas visitadas por omisión es la raíz de <code>lists</code>.</p></div><figure class="fig fig-esquema" id="07-diagrama-3"><div class="lienzo"><svg viewBox="0 0 400 526" role="img" aria-label="El índice IVF divide el espacio en listas, cada una con su centroide. La pregunta se compara primero con los centroides y solo se buscan los vectores de las probes listas más cercanas, aquí dos de seis. Los vectores que están en las listas que no se visitan no se miran, y si el vecino verdadero estaba en una de ellas, se pierde: por eso subir probes mejora la exhaustividad y cuesta más tiempo.">
+<defs><marker id="c07d3-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="10" y="20" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="start">IVF: LISTAS, CENTROIDES Y CUÁNTAS SE VISITAN</text>
+<rect x="10" y="40" width="380" height="350" rx="8" class="caja"/>
+<ellipse cx="70" cy="130" rx="58" ry="50" class="caja" style="fill-opacity:.25"/>
+<circle cx="65" cy="135" r="3" class="caja"/>
+<circle cx="112" cy="127" r="3" class="caja"/>
+<circle cx="71" cy="137" r="3" class="caja"/>
+<circle cx="38" cy="131" r="3" class="caja"/>
+<circle cx="83" cy="155" r="3" class="caja"/>
+<circle cx="85" cy="140" r="3" class="caja"/>
+<circle cx="73" cy="93" r="3" class="caja"/>
+<circle cx="39" cy="108" r="3" class="caja"/>
+<circle cx="64" cy="159" r="3" class="caja"/>
+<path d="M65 130l10 0M70 125l0 10" class="ln" style="stroke-width:2"/>
+<text x="70" y="74" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="middle">lista 1</text>
+<ellipse cx="200" cy="130" rx="58" ry="50" class="c-apl" style="fill-opacity:.25"/>
+<circle cx="202" cy="142" r="3" class="c-red"/>
+<circle cx="200" cy="144" r="3" class="c-red"/>
+<circle cx="196" cy="111" r="3" class="c-red"/>
+<circle cx="234" cy="147" r="3" class="c-red"/>
+<circle cx="182" cy="107" r="3" class="c-red"/>
+<circle cx="227" cy="122" r="3" class="c-red"/>
+<circle cx="235" cy="120" r="3" class="c-red"/>
+<circle cx="241" cy="127" r="3" class="c-red"/>
+<circle cx="157" cy="141" r="3" class="c-red"/>
+<path d="M195 130l10 0M200 125l0 10" class="ln" style="stroke-width:2"/>
+<text x="200" y="74" class="t t-xs t-b k-apl" style="font-size:11px" text-anchor="middle">lista 2 (visitada)</text>
+<ellipse cx="330" cy="130" rx="58" ry="50" class="caja" style="fill-opacity:.25"/>
+<circle cx="358" cy="111" r="3" class="caja"/>
+<circle cx="289" cy="116" r="3" class="caja"/>
+<circle cx="360" cy="103" r="3" class="caja"/>
+<circle cx="336" cy="126" r="3" class="caja"/>
+<circle cx="299" cy="149" r="3" class="caja"/>
+<circle cx="293" cy="142" r="3" class="caja"/>
+<circle cx="292" cy="123" r="3" class="caja"/>
+<circle cx="301" cy="111" r="3" class="caja"/>
+<circle cx="310" cy="162" r="3" class="caja"/>
+<path d="M325 130l10 0M330 125l0 10" class="ln" style="stroke-width:2"/>
+<text x="330" y="74" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="middle">lista 3</text>
+<ellipse cx="70" cy="300" rx="58" ry="50" class="caja" style="fill-opacity:.25"/>
+<circle cx="41" cy="291" r="3" class="caja"/>
+<circle cx="105" cy="312" r="3" class="caja"/>
+<circle cx="41" cy="280" r="3" class="caja"/>
+<circle cx="97" cy="286" r="3" class="caja"/>
+<circle cx="29" cy="307" r="3" class="caja"/>
+<circle cx="44" cy="309" r="3" class="caja"/>
+<circle cx="57" cy="296" r="3" class="caja"/>
+<circle cx="77" cy="331" r="3" class="caja"/>
+<circle cx="45" cy="274" r="3" class="caja"/>
+<path d="M65 300l10 0M70 295l0 10" class="ln" style="stroke-width:2"/>
+<text x="70" y="366" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="middle">lista 4</text>
+<ellipse cx="200" cy="300" rx="58" ry="50" class="c-apl" style="fill-opacity:.25"/>
+<circle cx="238" cy="309" r="3" class="c-red"/>
+<circle cx="192" cy="267" r="3" class="c-red"/>
+<circle cx="174" cy="317" r="3" class="c-red"/>
+<circle cx="176" cy="327" r="3" class="c-red"/>
+<circle cx="210" cy="283" r="3" class="c-red"/>
+<circle cx="168" cy="319" r="3" class="c-red"/>
+<circle cx="206" cy="330" r="3" class="c-red"/>
+<circle cx="211" cy="282" r="3" class="c-red"/>
+<circle cx="195" cy="263" r="3" class="c-red"/>
+<path d="M195 300l10 0M200 295l0 10" class="ln" style="stroke-width:2"/>
+<text x="200" y="366" class="t t-xs t-b k-apl" style="font-size:11px" text-anchor="middle">lista 5 (visitada)</text>
+<ellipse cx="330" cy="300" rx="58" ry="50" class="caja" style="fill-opacity:.25"/>
+<circle cx="298" cy="289" r="3" class="caja"/>
+<circle cx="337" cy="269" r="3" class="caja"/>
+<circle cx="316" cy="333" r="3" class="caja"/>
+<circle cx="349" cy="307" r="3" class="caja"/>
+<circle cx="328" cy="319" r="3" class="caja"/>
+<circle cx="288" cy="304" r="3" class="caja"/>
+<circle cx="354" cy="317" r="3" class="caja"/>
+<circle cx="315" cy="316" r="3" class="caja"/>
+<circle cx="322" cy="324" r="3" class="caja"/>
+<path d="M325 300l10 0M330 295l0 10" class="ln" style="stroke-width:2"/>
+<text x="330" y="366" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="middle">lista 6</text>
+<path d="M200 207l3.5 7.5 8.5 1-6.3 5.5 2 8.5-7.7-4.5-7.7 4.5 2-8.5-6.3-5.5 8.5-1z" class="c-apl"/>
+<text x="216" y="221" class="t t-xs t-b k-apl" style="font-size:11px" text-anchor="start">pregunta</text>
+<text x="380" y="382" class="t t-xs t-m" style="font-size:11px" text-anchor="end">+ = centroide</text>
+<rect x="10" y="404" width="380" height="52" rx="8" class="caja"/>
+<text x="200" y="426" class="t t-s t-b" style="font-size:13px" text-anchor="middle">lists: cuántas listas se crean</text>
+<text x="200" y="446" class="t t-s" style="font-size:12px" text-anchor="middle">(pgvector sugiere filas/1.000 hasta 1 millón)</text>
+<rect x="10" y="464" width="380" height="52" rx="8" class="caja"/>
+<text x="200" y="486" class="t t-s t-b" style="font-size:13px" text-anchor="middle">probes: cuántas se visitan</text>
+<text x="200" y="506" class="t t-s" style="font-size:12px" text-anchor="middle">(sube: más exhaustividad, más tiempo)</text>
+</svg></div><figcaption><b>IVF: listas, centroides y cuántas se visitan.</b> El espacio se divide en seis listas, cada una con su centroide (+). La pregunta se compara primero con los centroides y solo se buscan los vectores de las dos listas más cercanas (<code>probes</code> = 2); los demás no se miran. Subir <code>probes</code> mejora la exhaustividad y cuesta tiempo; <code>lists</code> se decide al construir.</figcaption></figure><div class="prose"><p>La elección no es cuestión de gusto. HNSW suele dar mejor equilibrio entre exhaustividad y velocidad y admite insertar vectores en cualquier momento, a cambio de más memoria por el grafo; IVF ocupa menos y se construye antes, a cambio de peor exhaustividad a igual velocidad y de que sus centroides envejecen si los datos cambian mucho. Hay más variantes (IVF con compresión de producto, HNSW cuantizado): Milvus, por ejemplo, ofrece <code>IVF_FLAT</code>, <code>IVF_SQ8</code>, <code>IVF_PQ</code>, <code>HNSW</code> y combinaciones de HNSW con cuantización. La empresa ficticia elige HNSW con <code>m</code> 16 y <code>ef_construction</code> 64 (los valores por omisión de pgvector) y mide, en lugar de ajustar de memoria.</p><p>La memoria del índice, en <b>RAM</b> (memoria de trabajo del servidor), es la del capítulo 6 más el grafo: con <code>m</code> 16, cada vector guarda decenas de enlaces, y eso se suma a los 213 MB de los vectores (se mide en la base real, porque depende de la implementación).</p></div><div class="lab" id="07-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Recorre un HNSW: sigue la búsqueda por capas y mira cómo cambian la exhaustividad y los pasos al mover las perillas</h3></div><p class="hint">Empieza con <code>ef_search</code> 3 y mira cuántos de los tres vecinos verdaderos encuentra la búsqueda y cuántos nodos visita. Súbelo a 10 y a 20. Baja <code>m</code> a 2: el grafo tiene menos enlaces, ¿qué pasa con la exhaustividad? Mueve la pregunta con «Otra pregunta» y comprueba si el índice acierta en todas partes por igual.</p><style>
+[id="07-lab-1"] .rg07l1-map{width:100%;max-width:640px;height:auto;display:block;background:var(--card);border:1px solid var(--line);border-radius:10px;touch-action:none;cursor:crosshair}
+[id="07-lab-1"] .rg07l1-map .e{stroke:var(--line);stroke-width:1}
+[id="07-lab-1"] .rg07l1-map .u{stroke:var(--c-tra);stroke-width:2;stroke-dasharray:5 3;fill:none}
+[id="07-lab-1"] .rg07l1-map .n{fill:var(--card);stroke:var(--muted);stroke-width:1.4}
+[id="07-lab-1"] .rg07l1-map .n.t{stroke:var(--c-tra);stroke-width:2.4}
+[id="07-lab-1"] .rg07l1-map .n.v{fill:var(--accent-soft);stroke:var(--accent);stroke-width:2}
+[id="07-lab-1"] .rg07l1-map .n.r{fill:var(--good);stroke:var(--good)}
+[id="07-lab-1"] .rg07l1-map .n.f{stroke:var(--warm);stroke-width:3}
+[id="07-lab-1"] .rg07l1-map .q{fill:var(--warm);stroke:var(--card);stroke-width:1.5}
+[id="07-lab-1"] .rg07l1-map text{font:700 9px var(--f-display);fill:var(--muted)}
+[id="07-lab-1"] .rg07l1-b{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+[id="07-lab-1"] .rg07l1-leg{display:flex;flex-wrap:wrap;gap:4px 14px;font:500 .78rem var(--f-display);color:var(--muted);margin:4px 0}
+[id="07-lab-1"] .rg07l1-leg i{display:inline-block;width:11px;height:11px;border-radius:50%;border:2px solid var(--muted);vertical-align:-1px;margin-right:4px}
+</style>
+<div class="ctls">
+  <label class="ctl">Vecinos por nodo (m) <output id="rg07l1-mo">4</output><input type="range" id="rg07l1-m" min="2" max="8" value="4"></label>
+  <label class="ctl">Candidatos al buscar (ef_search) <output id="rg07l1-eo">3</output><input type="range" id="rg07l1-e" min="3" max="20" value="3"></label>
+  <label class="ctl">Pregunta, eje horizontal <output id="rg07l1-xo">30</output><input type="range" id="rg07l1-x" min="0" max="100" value="30"></label>
+  <label class="ctl">Pregunta, eje vertical <output id="rg07l1-yo">40</output><input type="range" id="rg07l1-y" min="0" max="100" value="40"></label>
+</div>
+<div class="rg07l1-b"><button type="button" id="rg07l1-azar">Otra pregunta</button></div>
+<svg class="rg07l1-map" id="rg07l1-svg" viewBox="0 0 400 300" role="img" aria-label="Mapa de 70 vectores unidos por el grafo de la capa base de un HNSW, con la pregunta y los nodos que visitó la búsqueda" tabindex="0"></svg>
+<div class="rg07l1-leg"><span><i style="border-color:var(--accent);background:var(--accent-soft)"></i>nodo visitado</span><span><i style="border-color:var(--good);background:var(--good)"></i>resultado (3 mejores)</span><span><i style="border-color:var(--warm)"></i>vecino verdadero que no se encontró</span><span><i style="border-color:var(--c-tra)"></i>nodo con capas superiores</span></div>
+<p class="hint" style="margin:4px 0">Toca el mapa para mover la pregunta, o usa los deslizadores o las flechas con el mapa enfocado. Son 70 puntos fijos en un plano; un índice real tiene decenas de miles de vectores de cientos de dimensiones.</p>
+<div class="readout texto" id="rg07l1-out" aria-live="polite"></div></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Un HNSW de juguete: mide la exhaustividad contra la búsqueda exacta</h3></div><p>Vas a construir un HNSW de un centenar de líneas en Python y a medir, contra la búsqueda exacta, qué exhaustividad logra con distintos <code>m</code> y <code>ef</code>. Es un juguete: 3.000 vectores de 32 dimensiones en 40 grupos, sin optimizaciones. Sirve para ver las perillas y no para producir. Usa NumPy en un entorno virtual:</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><div class="cmd-l"><code>python -m venv .venv</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>.venv\Scripts\activate</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>pip install numpy</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>python3 -m venv .venv</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>source .venv/bin/activate</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>pip install numpy</code><button type="button" class="copiar">Copiar</button></div></div></div><p>Guarda este programa como <code>hnsw_juguete.py</code>:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">"""Un HNSW de juguete (capas, M, ef_construction, ef de busqueda) para ver como se comporta. No es para produccion."""</span>
+<span class="ln">import heapq</span>
+<span class="ln">import math</span>
+<span class="ln">import random</span>
+<span class="ln">import sys</span>
+<span class="ln"></span>
+<span class="ln">import numpy as np</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">class HNSW:</span>
+<span class="ln">    def __init__(self, vectores, M=16, ef_construction=64, semilla=1):</span>
+<span class="ln">        self.v = vectores</span>
+<span class="ln">        self.M, self.M0 = M, 2 * M          # maximo de vecinos por capa (en la capa 0 es el doble)</span>
+<span class="ln">        self.ef_c = ef_construction</span>
+<span class="ln">        self.capas = []                     # capas[l] = {nodo: [vecinos]}</span>
+<span class="ln">        self.nivel = {}</span>
+<span class="ln">        self.entrada = None</span>
+<span class="ln">        self.visitados = 0                  # distancias calculadas (el "costo" de la busqueda)</span>
+<span class="ln">        self.rng = random.Random(semilla)</span>
+<span class="ln">        for i in range(len(vectores)):</span>
+<span class="ln">            self._insertar(i)</span>
+<span class="ln"></span>
+<span class="ln">    def _d(self, a, b):                     # distancia coseno entre dos nodos o un vector</span>
+<span class="ln">        va = self.v[a] if isinstance(a, int) else a</span>
+<span class="ln">        vb = self.v[b] if isinstance(b, int) else b</span>
+<span class="ln">        self.visitados += 1</span>
+<span class="ln">        return 1.0 - float(va @ vb)</span>
+<span class="ln"></span>
+<span class="ln">    def _buscar_capa(self, q, entradas, ef, capa, acepta=None):</span>
+<span class="ln">        """Busqueda best-first en una capa. 'acepta' decide que nodos pueden quedar en el resultado."""</span>
+<span class="ln">        visto = set(entradas)</span>
+<span class="ln">        cand, res = [], []</span>
+<span class="ln">        for e in entradas:</span>
+<span class="ln">            d = self._d(q, e)</span>
+<span class="ln">            heapq.heappush(cand, (d, e))</span>
+<span class="ln">            if acepta is None or acepta(e):</span>
+<span class="ln">                heapq.heappush(res, (-d, e))</span>
+<span class="ln">        while cand:</span>
+<span class="ln">            d, c = heapq.heappop(cand)</span>
+<span class="ln">            if len(res) &gt;= ef and d &gt; -res[0][0]:</span>
+<span class="ln">                break</span>
+<span class="ln">            for n in self.capas[capa][c]:</span>
+<span class="ln">                if n in visto:</span>
+<span class="ln">                    continue</span>
+<span class="ln">                visto.add(n)</span>
+<span class="ln">                dn = self._d(q, n)</span>
+<span class="ln">                if len(res) &lt; ef or dn &lt; -res[0][0]:</span>
+<span class="ln">                    heapq.heappush(cand, (dn, n))</span>
+<span class="ln">                    if acepta is None or acepta(n):</span>
+<span class="ln">                        heapq.heappush(res, (-dn, n))</span>
+<span class="ln">                        if len(res) &gt; ef:</span>
+<span class="ln">                            heapq.heappop(res)</span>
+<span class="ln">        return sorted((-d, n) for d, n in res)</span>
+<span class="ln"></span>
+<span class="ln">    def _insertar(self, i):</span>
+<span class="ln">        nivel = int(-math.log(1.0 - self.rng.random()) / math.log(self.M))</span>
+<span class="ln">        self.nivel[i] = nivel</span>
+<span class="ln">        while len(self.capas) &lt;= nivel:</span>
+<span class="ln">            self.capas.append({})</span>
+<span class="ln">        for l in range(nivel + 1):</span>
+<span class="ln">            self.capas[l][i] = []</span>
+<span class="ln">        if self.entrada is None:</span>
+<span class="ln">            self.entrada = i</span>
+<span class="ln">            return</span>
+<span class="ln">        q, ep = self.v[i], [self.entrada]</span>
+<span class="ln">        for l in range(len(self.capas) - 1, nivel, -1):</span>
+<span class="ln">            ep = [self._buscar_capa(q, ep, 1, l)[0][1]]</span>
+<span class="ln">        for l in range(min(nivel, self.nivel[self.entrada]), -1, -1):</span>
+<span class="ln">            cand = self._buscar_capa(q, ep, self.ef_c, l)</span>
+<span class="ln">            maximo = self.M0 if l == 0 else self.M</span>
+<span class="ln">            vecinos = [n for _, n in cand[:self.M]]</span>
+<span class="ln">            self.capas[l][i] = list(vecinos)</span>
+<span class="ln">            for n in vecinos:</span>
+<span class="ln">                self.capas[l][n].append(i)</span>
+<span class="ln">                if len(self.capas[l][n]) &gt; maximo:</span>
+<span class="ln">                    mejores = sorted(self.capas[l][n], key=lambda x: 1.0 - float(self.v[n] @ self.v[x]))</span>
+<span class="ln">                    self.capas[l][n] = mejores[:maximo]</span>
+<span class="ln">            ep = [n for _, n in cand]</span>
+<span class="ln">        if nivel &gt; self.nivel[self.entrada]:</span>
+<span class="ln">            self.entrada = i</span>
+<span class="ln"></span>
+<span class="ln">    def buscar(self, q, k=10, ef=40, acepta=None):</span>
+<span class="ln">        ep = [self.entrada]</span>
+<span class="ln">        for l in range(len(self.capas) - 1, 0, -1):</span>
+<span class="ln">            ep = [self._buscar_capa(q, ep, 1, l)[0][1]]</span>
+<span class="ln">        res = self._buscar_capa(q, ep, max(ef, k), 0, acepta)</span>
+<span class="ln">        return [n for _, n in res[:k]]</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def datos(n=3000, dim=32, temas=40, semilla=3):</span>
+<span class="ln">    rng = np.random.default_rng(semilla)</span>
+<span class="ln">    centros = rng.standard_normal((temas, dim))</span>
+<span class="ln">    v = centros[rng.integers(0, temas, n)] + 0.7 * rng.standard_normal((n, dim))</span>
+<span class="ln">    return (v / np.linalg.norm(v, axis=1, keepdims=True)).astype(np.float32)</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def exacto(v, q, k=10, permitido=None):</span>
+<span class="ln">    s = v @ q</span>
+<span class="ln">    if permitido is not None:</span>
+<span class="ln">        s = np.where(permitido, s, -9.0)</span>
+<span class="ln">    return list(np.argsort(-s)[:k])</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">if __name__ == "__main__":</span>
+<span class="ln">    N = 3000</span>
+<span class="ln">    v = datos(N)</span>
+<span class="ln">    rng = np.random.default_rng(9)</span>
+<span class="ln">    consultas = v[rng.choice(N, 100, replace=False)] + 0.15 * rng.standard_normal((100, v.shape[1])).astype(np.float32)</span>
+<span class="ln">    consultas /= np.linalg.norm(consultas, axis=1, keepdims=True)</span>
+<span class="ln">    print(f"{N} vectores de {v.shape[1]} dimensiones, 100 consultas, top 10")</span>
+<span class="ln">    print(f"{'M':&gt;3} {'capas':&gt;5} {'ef':&gt;4} {'exhaustividad':&gt;14} {'distancias por consulta':&gt;24}")</span>
+<span class="ln">    for M in (4, 16):</span>
+<span class="ln">        g = HNSW(v, M=M, ef_construction=64)</span>
+<span class="ln">        for ef in (10, 20, 40, 80, 160):</span>
+<span class="ln">            g.visitados = 0</span>
+<span class="ln">            r = np.mean([len(set(g.buscar(q, 10, ef)) &amp; set(exacto(v, q))) / 10 for q in consultas])</span>
+<span class="ln">            print(f"{M:&gt;3} {len(g.capas):&gt;5} {ef:&gt;4} {r:&gt;14.2f} {g.visitados / len(consultas):&gt;24.0f}")</span>
+<span class="ln">    print(f"(comparar con la busqueda exacta: {N} distancias por consulta)")</span>
+<span class="ln"></span>
+<span class="ln">    # Cuanto cuesta la busqueda exacta a la escala de la empresa ficticia: 52.000 fragmentos de 1.024 dimensiones</span>
+<span class="ln">    import time</span>
+<span class="ln">    grande = np.random.default_rng(1).standard_normal((52_000, 1024)).astype(np.float32)</span>
+<span class="ln">    q = grande[0]</span>
+<span class="ln">    tiempos = []</span>
+<span class="ln">    for _ in range(30):</span>
+<span class="ln">        t = time.perf_counter()</span>
+<span class="ln">        np.argsort(-(grande @ q))[:10]</span>
+<span class="ln">        tiempos.append((time.perf_counter() - t) * 1000)</span>
+<span class="ln">    print(f"Busqueda exacta de 52.000 x 1.024 en esta maquina: mediana {np.median(tiempos):.0f} ms ({grande.nbytes / 1e6:.0f} MB)")</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 129 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><div class="cmd-l"><code>python hnsw_juguete.py</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>python3 hnsw_juguete.py</code><button type="button" class="copiar">Copiar</button></div></div></div><p>La salida en esta máquina (la última línea depende de tu computadora):</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">3000 vectores de 32 dimensiones, 100 consultas, top 10</span>
+<span class="ln">  M capas   ef  exhaustividad  distancias por consulta</span>
+<span class="ln">  4     5   10           0.34                       72</span>
+<span class="ln">  4     5   20           0.44                      101</span>
+<span class="ln">  4     5   40           0.54                      136</span>
+<span class="ln">  4     5   80           0.66                      205</span>
+<span class="ln">  4     5  160           0.82                      367</span>
+<span class="ln"> 16     3   10           0.72                      125</span>
+<span class="ln"> 16     3   20           0.75                      140</span>
+<span class="ln"> 16     3   40           0.80                      167</span>
+<span class="ln"> 16     3   80           0.92                      283</span>
+<span class="ln"> 16     3  160           0.98                      541</span>
+<span class="ln">(comparar con la busqueda exacta: 3000 distancias por consulta)</span>
+<span class="ln">Busqueda exacta de 52.000 x 1.024 en esta maquina: mediana 12 ms (213 MB)</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><ol class="steps"><li><span>Compara las filas con <code>ef</code> 10 y <code>ef</code> 160 para <code>m</code> 16: cuánto sube la exhaustividad y cuánto suben las distancias.</span></li><li><span>Compara <code>m</code> 4 y <code>m</code> 16 con el mismo <code>ef</code>. ¿Cuál se acerca antes a 1?</span></li><li><span>Cambia <code>ef_construction=64</code> por <code>16</code> en el segundo <code>HNSW(...)</code> y vuelve a medir.</span></li></ol><p><b>Qué observar:</b> la exhaustividad sube con <code>ef</code> y las distancias también: con <code>m</code> 16, de 0,72 y 125 distancias (<code>ef</code> 10) a 0,98 y 541 (<code>ef</code> 160), y aun así menos que las 3.000 de la búsqueda exacta. Con <code>m</code> 4 el grafo tiene pocos enlaces y se queda en 0,82 incluso con <code>ef</code> 160. La última línea mide la búsqueda exacta a la escala de la empresa: 12 ms en esta máquina. El índice no es gratis ni siempre necesario: se justifica por el crecimiento y la concurrencia, y se verifica contra la búsqueda exacta.</p></div></section>
+<section><h2>Filtros por metadatos antes, durante o después de buscar</h2><div class="prose"><p>El problema que más sorprende llega con los permisos. Una persona de atención solo puede ver los fragmentos de <code>grp-atencion</code>: ¿cuándo se aplica ese filtro? Hay tres momentos, y el resultado cambia.</p><p><b>Después de buscar</b> (<i>post-filtering</i>): el índice devuelve los <code>ef</code> candidatos más cercanos y recién entonces se descartan los que la persona no puede ver. Es lo más fácil de hacer y falla de la peor manera: si el 90 % del índice no es suyo, de 40 candidatos quedan 4 y la persona recibe cuatro fragmentos aunque existieran muchos más. No hay fuga; hay pérdida, y es silenciosa.</p><p><b>Durante el recorrido</b> (<i>filtered search</i>, <i>in-search filtering</i>): el recorrido del grafo pasa por todos los nodos, pero solo los permitidos entran al resultado. Devuelve siempre los <code>k</code> pedidos, y si el filtro es muy estrecho el recorrido casi visita todo el índice. Por eso Qdrant, que lo llama <i>filterable HNSW</i>, agrega aristas pensadas para cada valor indexado del campo, y solo las construye si el índice del campo se creó antes que el HNSW. OpenSearch ofrece filtrado eficiente con sus motores Lucene, Faiss y JVector.</p><p><b>Antes de buscar</b> (<i>pre-filtering</i>): se calcula primero el subconjunto permitido y se busca solo ahí, con búsqueda exacta si es chico. Funciona cuando el subconjunto es pequeño; deja de funcionar cuando es grande.</p><p>pgvector hace una cuarta cosa: <b>recorridos iterativos</b> (<i>iterative index scans</i>), disponibles desde la versión 0.8.0 (octubre de 2024) y activados por omisión para HNSW en la 1.0.0 (8 de diciembre de 2026). Si tras filtrar faltan resultados, el índice sigue buscando más candidatos, hasta reunirlos o hasta un tope (<code>hnsw.max_scan_tuples</code>, 20.000 por omisión). Las preguntas frecuentes del README, «¿por qué hay menos resultados después de agregar un índice HNSW?», responden con los topes de recorrido y con los recorridos iterativos: antes de la 1.0 había que activarlos a mano. Es lo que hace la práctica siguiente con un <code>ef</code> que se duplica.</p></div><figure class="fig fig-comparacion" id="07-diagrama-4"><div class="lienzo"><svg viewBox="0 0 400 648" role="img" aria-label="Tres momentos para aplicar un filtro de permisos en la búsqueda aproximada, medidos en el juguete con 3.000 fragmentos, k igual a 10 y ef igual a 40. Después de buscar: con un 10 % del índice visible, quedan 4 resultados de 10; con un 2 %, queda 1. Durante el recorrido: siempre 10 resultados, pero con un 2 % visible el recorrido calcula 2.778 distancias de las 3.000. Con búsqueda iterativa, que repite con un ef mayor hasta reunir k: 10 resultados, 797 distancias con un 10 % visible y 3.437 con un 2 %.">
+<defs><marker id="c07d4-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="10" y="20" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="start">FILTRAR DESPUÉS, DURANTE O CON BÚSQUEDA</text>
+<text x="10" y="34" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="start">ITERATIVA</text>
+<rect x="10" y="54" width="380" height="128" rx="8" class="caja"/>
+<text x="200" y="75" class="t t-s t-b" style="font-size:14px" text-anchor="middle">DESPUÉS</text>
+<text x="200" y="92" class="t t-s" style="font-size:12px" text-anchor="middle">busca 40 y descarta</text>
+<text x="200" y="114" class="t t-s t-mono" style="font-size:12px" text-anchor="middle">50 %: 10 resultados</text>
+<text x="200" y="130" class="t t-s t-mono" style="font-size:12px" text-anchor="middle">10 %: 4 resultados</text>
+<text x="200" y="146" class="t t-s t-mono" style="font-size:12px" text-anchor="middle">2 %: 1 resultado</text>
+<text x="200" y="172" class="t t-s t-b" style="font-size:12px" text-anchor="middle">pierde resultados</text>
+<rect x="10" y="192" width="380" height="128" rx="8" class="c-enl"/>
+<text x="200" y="213" class="t t-s t-b" style="font-size:14px" text-anchor="middle">DURANTE</text>
+<text x="200" y="230" class="t t-s" style="font-size:12px" text-anchor="middle">solo los permitidos entran</text>
+<text x="200" y="252" class="t t-s t-mono" style="font-size:12px" text-anchor="middle">50 %: 10 · 258 distancias</text>
+<text x="200" y="268" class="t t-s t-mono" style="font-size:12px" text-anchor="middle">10 %: 10 · 1.065</text>
+<text x="200" y="284" class="t t-s t-mono" style="font-size:12px" text-anchor="middle">2 %: 10 · 2.778</text>
+<text x="200" y="310" class="t t-s t-b" style="font-size:12px" text-anchor="middle">completo, pero casi recorre todo</text>
+<rect x="10" y="330" width="380" height="128" rx="8" class="c-tra"/>
+<text x="200" y="351" class="t t-s t-b" style="font-size:14px" text-anchor="middle">ITERATIVA</text>
+<text x="200" y="368" class="t t-s" style="font-size:12px" text-anchor="middle">repite con ef 80, 160…</text>
+<text x="200" y="390" class="t t-s t-mono" style="font-size:12px" text-anchor="middle">50 %: 10 · 162 distancias</text>
+<text x="200" y="406" class="t t-s t-mono" style="font-size:12px" text-anchor="middle">10 %: 10 · 797</text>
+<text x="200" y="422" class="t t-s t-mono" style="font-size:12px" text-anchor="middle">2 %: 10 · 3.437</text>
+<text x="200" y="448" class="t t-s t-b" style="font-size:12px" text-anchor="middle">completa, con tope de seguridad</text>
+<rect x="10" y="468" width="380" height="64" rx="8" class="caja"/>
+<text x="200" y="490" class="t t-s" style="font-size:12px" text-anchor="middle">Qué porcentaje del índice puede ver la persona decide cuál</text>
+<text x="200" y="506" class="t t-s" style="font-size:12px" text-anchor="middle">conviene. Con permisos amplios casi todo funciona; con</text>
+<text x="200" y="522" class="t t-s" style="font-size:12px" text-anchor="middle">permisos estrechos el filtro tiene que estar en el índice.</text>
+<rect x="10" y="542" width="380" height="96" rx="8" class="caja" style="stroke-dasharray:5 4"/>
+<text x="200" y="564" class="t t-s" style="font-size:12px" text-anchor="middle">Alternativas: índice parcial o partición por grupo (pocos</text>
+<text x="200" y="580" class="t t-s" style="font-size:12px" text-anchor="middle">valores) y recorrido con aristas pensadas para el filtro</text>
+<text x="200" y="596" class="t t-s" style="font-size:12px" text-anchor="middle">(Qdrant).</text>
+<text x="200" y="612" class="t t-s" style="font-size:12px" text-anchor="middle">Medición del juguete de este capítulo; tu base real se mide</text>
+<text x="200" y="628" class="t t-s" style="font-size:12px" text-anchor="middle">con tu conjunto dorado.</text>
+</svg></div><figcaption><b>Filtrar después, durante o con búsqueda iterativa.</b> Resultados en el juguete de 3.000 fragmentos, con <code>k</code> = 10 y <code>ef</code> = 40, según qué parte del índice puede ver la persona. Después de buscar: con 10 % visible quedan 4 resultados; con 2 %, 1. Durante el recorrido: siempre 10, pero con 2 % visible calcula 2.778 de las 3.000 distancias. Con búsqueda iterativa (repite con un <code>ef</code> mayor): 10 resultados, con 797 distancias al 10 % y 3.437 al 2 %. Con pocos valores distintos sirven los índices parciales o las particiones por grupo.</figcaption></figure><div class="lab" id="07-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Filtrar después rompe: aplica un filtro de permisos antes y después de buscar y mira cuántos resultados quedan</h3></div><p class="hint">Elige a Celia y «Después de buscar» con 8 candidatos: ¿cuántos de los 5 fragmentos pedidos le llegan? Cambia a «Durante el recorrido» y a «Búsqueda iterativa». Después elige a Germán, que tiene casi nada en la lista de arriba, y baja el tope de la búsqueda iterativa a 8. ¿Con qué combinación de persona y modo se queda sin resultados aunque existan fragmentos para él?</p><style>
+[id="07-lab-2"] .rg07l2-t{width:100%;border-collapse:collapse;font:500 .8rem/1.3 var(--f-display)}
+[id="07-lab-2"] .rg07l2-t td,[id="07-lab-2"] .rg07l2-t th{padding:4px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+[id="07-lab-2"] .rg07l2-t th{font:700 .66rem var(--f-display);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+[id="07-lab-2"] .rg07l2-t tr.ok td{background:var(--good-soft)}
+[id="07-lab-2"] .rg07l2-t tr.no td{color:var(--muted)}
+[id="07-lab-2"] .rg07l2-t tr.dd td{background:var(--warm-soft)}
+[id="07-lab-2"] .rg07l2-t td.n{font-family:var(--f-mono);text-align:right;white-space:nowrap}
+[id="07-lab-2"] .rg07l2-e{font:700 .7rem var(--f-mono)}
+[id="07-lab-2"] .rg07l2-w{max-height:340px;overflow-y:auto;border:1px solid var(--line);border-radius:8px}
+</style>
+<div class="ctls">
+  <div class="opciones">
+    <label>Quién pregunta
+      <select id="rg07l2-p"><option value="at">Celia (grp-atencion)</option><option value="fi">Óscar (grp-finanzas)</option><option value="te">Germán (grp-tecnicos)</option><option value="pi">Adrián (grp-ai-piloto)</option></select></label>
+    <label>Cuándo se filtra
+      <select id="rg07l2-m"><option value="d">Después de buscar</option><option value="u">Durante el recorrido</option><option value="i">Búsqueda iterativa</option></select></label>
+  </div>
+  <label class="ctl">Candidatos del índice (ef_search) <output id="rg07l2-eo">8</output><input type="range" id="rg07l2-e" min="3" max="20" value="8"></label>
+  <label class="ctl">Fragmentos pedidos (K) <output id="rg07l2-ko">5</output><input type="range" id="rg07l2-k" min="1" max="8" value="5"></label>
+  <label class="ctl">Tope de la búsqueda iterativa (candidatos como máximo) <output id="rg07l2-to">16</output><input type="range" id="rg07l2-t" min="8" max="24" value="16"></label>
+</div>
+<p class="hint" style="margin:2px 0">La pregunta es Q-001 («¿hasta qué monto puedo aprobar un reembolso…?»). La lista es el orden de similitud de 24 fragmentos del minicorpus, fijo y ilustrativo.</p>
+<div class="rg07l2-w"><table class="rg07l2-t" aria-label="Fragmentos por similitud con la pregunta"><thead><tr><th>#</th><th>Fragmento</th><th>Grupos</th><th>Estado</th></tr></thead><tbody id="rg07l2-tb"></tbody></table></div>
+<div class="readout texto" id="rg07l2-out" aria-live="polite"></div></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Filtrar después, durante o con búsqueda iterativa</h3></div><p>Con el HNSW de la práctica anterior (guárdalo en la misma carpeta como <code>hnsw_juguete.py</code>), vas a repartir los 3.000 fragmentos entre grupos y a medir qué pasa cuando una persona solo ve el 50 %, el 10 % o el 2 %. Guarda este programa como <code>filtros.py</code>:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">"""Filtrar despues, durante o con busqueda iterativa: cuantos resultados quedan (usa hnsw_juguete.py)."""</span>
+<span class="ln">import numpy as np</span>
+<span class="ln"></span>
+<span class="ln">from hnsw_juguete import HNSW, datos, exacto</span>
+<span class="ln"></span>
+<span class="ln">N, K, EF = 3000, 10, 40</span>
+<span class="ln">v = datos(N)</span>
+<span class="ln">g = HNSW(v, M=16, ef_construction=64)</span>
+<span class="ln">rng = np.random.default_rng(5)</span>
+<span class="ln">consultas = v[rng.choice(N, 100, replace=False)] + 0.15 * rng.standard_normal((100, v.shape[1])).astype(np.float32)</span>
+<span class="ln">consultas /= np.linalg.norm(consultas, axis=1, keepdims=True)</span>
+<span class="ln"></span>
+<span class="ln">print(f"{N} fragmentos, K = {K}, ef = {EF}. Cada fragmento tiene un grupo; la persona solo ve un grupo.")</span>
+<span class="ln">print(f"{'visible':&gt;8} | {'despues: resultados':&gt;20} | {'durante: resultados':&gt;20} {'distancias':&gt;11} | {'iterativa: resultados':&gt;22} {'distancias':&gt;11}")</span>
+<span class="ln">for grupos in (2, 10, 50):  # 50 % , 10 % y 2 % del indice</span>
+<span class="ln">    grupo = rng.integers(0, grupos, N)</span>
+<span class="ln">    suyo = grupo == 0</span>
+<span class="ln">    out = {"despues": [], "durante": [], "iter": []}</span>
+<span class="ln">    costo = {"durante": 0, "iter": 0}</span>
+<span class="ln">    for q in consultas:</span>
+<span class="ln">        # 1) Despues: los mejores EF del indice, y luego se quitan los que no puede ver</span>
+<span class="ln">        r = [n for n in g.buscar(q, EF, EF) if suyo[n]][:K]</span>
+<span class="ln">        out["despues"].append(len(r))</span>
+<span class="ln">        # 2) Durante: el recorrido pasa por todo, pero solo los permitidos entran al resultado</span>
+<span class="ln">        g.visitados = 0</span>
+<span class="ln">        r = g.buscar(q, K, EF, acepta=lambda n: bool(suyo[n]))</span>
+<span class="ln">        out["durante"].append(len(r))</span>
+<span class="ln">        costo["durante"] += g.visitados</span>
+<span class="ln">        # 3) Iterativa: filtrar despues, y si faltan resultados, repetir con un ef mayor (hasta un tope)</span>
+<span class="ln">        g.visitados = 0</span>
+<span class="ln">        ef = EF</span>
+<span class="ln">        while True:</span>
+<span class="ln">            r = [n for n in g.buscar(q, ef, ef) if suyo[n]][:K]</span>
+<span class="ln">            if len(r) &gt;= K or ef &gt;= 2560:</span>
+<span class="ln">                break</span>
+<span class="ln">            ef *= 2</span>
+<span class="ln">        out["iter"].append(len(r))</span>
+<span class="ln">        costo["iter"] += g.visitados</span>
+<span class="ln">    print(f"{100 / grupos:&gt;7.0f}% | {np.mean(out['despues']):&gt;20.1f} | {np.mean(out['durante']):&gt;20.1f} {costo['durante'] / len(consultas):&gt;11.0f} | {np.mean(out['iter']):&gt;22.1f} {costo['iter'] / len(consultas):&gt;11.0f}")</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 39 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><div class="cmd-l"><code>python filtros.py</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>python3 filtros.py</code><button type="button" class="copiar">Copiar</button></div></div></div><p>La salida en esta máquina:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">3000 fragmentos, K = 10, ef = 40. Cada fragmento tiene un grupo; la persona solo ve un grupo.</span>
+<span class="ln"> visible |  despues: resultados |  durante: resultados  distancias |  iterativa: resultados  distancias</span>
+<span class="ln">     50% |                 10.0 |                 10.0         258 |                   10.0         162</span>
+<span class="ln">     10% |                  4.0 |                 10.0        1065 |                   10.0         797</span>
+<span class="ln">      2% |                  1.0 |                 10.0        2778 |                   10.0        3437</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><ol class="steps"><li><span>Mira la columna «después»: cuántos resultados de 10 quedan en cada caso.</span></li><li><span>Compara las distancias de «durante» e «iterativa» al 2 %.</span></li><li><span>Cambia <code>EF = 40</code> a <code>EF = 200</code> y vuelve a correr. ¿Se arregla «después» con 2 % visible? (Pista: con un 2 % visible, 200 candidatos traen en promedio 4 permitidos; para reunir 10 harían falta unos 500, porque 10 / 0,02 = 500.)</span></li></ol><p><b>Qué observar:</b> con el 50 % visible, los tres métodos devuelven 10. Con el 10 %, «después» devuelve 4 y con el 2 %, 1: la pérdida crece cuanto más estrecho es el permiso, y es silenciosa porque no hay error. «Durante» e «iterativa» devuelven siempre 10, pero con el 2 % miran casi todo el índice (2.778 y 3.437 distancias de 3.000 vectores), que es exactamente el trabajo que el índice quería evitar. Un permiso muy estrecho es, en el fondo, una búsqueda exacta sobre un subconjunto, y las bases lo resuelven con particiones o con aristas pensadas para el filtro. La conclusión de diseño: el filtro de permisos va dentro de la búsqueda (capítulo 13), y se mide con el conjunto dorado de las preguntas cruzadas.</p></div></section>
+<section><h2>Inquilinos (<i>multi-tenancy</i>): una colección por área o un filtro en una sola</h2><div class="prose"><p>Un <b>inquilino</b> (<i>tenant</i>, <i>multi-tenancy</i>) es una parte de los datos que debe verse como independiente de las demás: un cliente, un área, una clasificación. La empresa ficticia tiene cuatro fuentes y cuatro grupos, y hay un documento, el manual de técnicos <code>MAN-TEC-044</code>, que pueden ver <code>grp-tecnicos</code> y <code>grp-atencion</code>. Hay dos maneras de separar:</p><p><b>Una colección o tabla por área.</b> <code>col-atencion</code>, <code>col-tecnicos</code>, <code>col-finanzas</code>. Aísla de verdad (otro índice, a veces otro cifrado) y borrar un área entera es borrar una colección. Pero un documento visible por dos grupos se guarda dos veces, hay que mantener las dos copias sincronizadas y borrar a una persona obliga a recorrer todas. Qdrant lo desaconseja para muchos inquilinos: «crear una colección separada para cada inquilino rara vez es el enfoque más eficiente», y cada clúster de Qdrant Cloud limita por omisión las colecciones a 1.000. pgvector, por su parte, recomienda para esto la partición por lista o tablas separadas.</p><p><b>Una colección con un campo de grupos y un filtro en cada consulta.</b> Cada fragmento lleva <code>grupos: ["grp-tecnicos", "grp-atencion"]</code> y la consulta pide «que el campo contenga alguno de los grupos de este usuario». El documento se guarda una vez, un cambio de permisos es un cambio de metadatos y la clasificación también es un campo. Su riesgo es el del apartado anterior: el filtro tiene que estar dentro del índice, y un descuido en un solo lugar de la aplicación es una fuga entre áreas. Qdrant lo resuelve marcando el campo del inquilino con <code>is_tenant</code> (desde la versión 1.11), lo que agrupa en disco los vectores de cada inquilino, y con <code>payload_m</code> distinto de cero y <code>m</code> en 0 se desactiva el grafo global y se construyen enlaces por valor del campo.</p></div><figure class="fig fig-comparacion" id="07-diagrama-5"><div class="lienzo"><svg viewBox="0 0 400 518" role="img" aria-label="Dos formas de separar áreas en una base vectorial. A la izquierda, una colección por área: la colección de atención, la de técnicos y la de finanzas; un documento de manuales técnicos que pueden ver técnicos y atención se guarda dos veces. A la derecha, una sola colección con un campo de grupos en cada fragmento y un filtro en cada consulta; el documento se guarda una vez con los grupos grp-tecnicos y grp-atencion. Debajo, cuándo conviene cada una.">
+<defs><marker id="c07d5-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="10" y="20" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="start">INQUILINOS: UNA COLECCIÓN POR ÁREA O UN FILTRO</text>
+<text x="10" y="34" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="start">EN UNA SOLA</text>
+<text x="10" y="60" class="t t-xs t-b k-oper" style="font-size:11px" text-anchor="start">UNA COLECCIÓN POR ÁREA</text>
+<rect x="10" y="70" width="120" height="66" rx="8" class="d-oper"/>
+<text x="70" y="99" class="t t-s t-b" style="font-size:12px" text-anchor="middle">col-atencion</text>
+<text x="70" y="119" class="t t-s" style="font-size:11px" text-anchor="middle">MAN-TEC-044</text>
+<rect x="140" y="70" width="120" height="66" rx="8" class="d-oper"/>
+<text x="200" y="99" class="t t-s t-b" style="font-size:12px" text-anchor="middle">col-tecnicos</text>
+<text x="200" y="119" class="t t-s" style="font-size:11px" text-anchor="middle">MAN-TEC-044</text>
+<rect x="270" y="70" width="120" height="66" rx="8" class="d-oper"/>
+<text x="330" y="99" class="t t-s t-b" style="font-size:12px" text-anchor="middle">col-finanzas</text>
+<text x="330" y="119" class="t t-s" style="font-size:11px" text-anchor="middle">POL-FIN-013</text>
+<rect x="10" y="144" width="380" height="36" rx="8" class="caja" style="stroke-dasharray:5 4"/>
+<text x="200" y="168" class="t t-s" style="font-size:12px" text-anchor="middle">el manual está duplicado: dos copias que mantener</text>
+<rect x="10" y="188" width="380" height="84" rx="8" class="caja"/>
+<text x="200" y="210" class="t t-s t-b" style="font-size:14px" text-anchor="middle">Conviene cuando</text>
+<text x="200" y="230" class="t t-s" style="font-size:12px" text-anchor="middle">pocos inquilinos muy distintos;</text>
+<text x="200" y="246" class="t t-s" style="font-size:12px" text-anchor="middle">aislamiento fuerte (otro cifrado, otra región);</text>
+<text x="200" y="262" class="t t-s" style="font-size:12px" text-anchor="middle">borrar un inquilino entero es borrar una colección.</text>
+<text x="10" y="294" class="t t-xs t-b k-tra" style="font-size:11px" text-anchor="start">UNA COLECCIÓN, UN FILTRO</text>
+<rect x="10" y="304" width="380" height="68" rx="8" class="c-tra"/>
+<text x="200" y="326" class="t t-s t-b" style="font-size:13px" text-anchor="middle">knowledge-main</text>
+<text x="200" y="346" class="t t-s" style="font-size:12px" text-anchor="middle">MAN-TEC-044 · grupos: [grp-tecnicos, grp-atencion]</text>
+<text x="200" y="362" class="t t-s" style="font-size:12px" text-anchor="middle">POL-FIN-013 · grupos: [grp-finanzas]</text>
+<rect x="10" y="380" width="380" height="36" rx="8" class="caja" style="stroke-dasharray:5 4"/>
+<text x="200" y="404" class="t t-s" style="font-size:12px" text-anchor="middle">consulta: «grupos contiene alguno de los del usuario»</text>
+<rect x="10" y="424" width="380" height="84" rx="8" class="caja"/>
+<text x="200" y="446" class="t t-s t-b" style="font-size:14px" text-anchor="middle">Conviene cuando</text>
+<text x="200" y="466" class="t t-s" style="font-size:12px" text-anchor="middle">muchos inquilinos o áreas que comparten documentos;</text>
+<text x="200" y="482" class="t t-s" style="font-size:12px" text-anchor="middle">los permisos cambian a menudo;</text>
+<text x="200" y="498" class="t t-s" style="font-size:12px" text-anchor="middle">el filtro es parte del índice (capítulos 7 y 13).</text>
+</svg></div><figcaption><b>Inquilinos: una colección por área o un filtro en una sola.</b> A la izquierda, una colección por área: el manual <code>MAN-TEC-044</code>, que ven técnicos y atención, vive en dos colecciones y hay que mantener, y borrar, dos copias. A la derecha, una sola colección con un campo <code>grupos</code> en cada fragmento y un filtro en cada consulta: el manual se guarda una vez. Abajo, cuándo conviene cada una.</figcaption></figure><div class="prose"><p>La decisión de la empresa es una colección con filtro por grupos para las áreas (muchas, con documentos compartidos y permisos que cambian cada 15 minutos) y, como excepción que el <a href="https://aaramirez.github.io/rag-en-produccion/13-recuperacion-autorizada.html" target="_blank" rel="noopener">capítulo 13</a> desarrolla, una partición por clasificación, cada una con su propio índice, para lo de mayor clasificación. Un inquilino, en cambio, que fuera un cliente externo con contrato y cifrado propios pediría su propia colección.</p></div></section>
+<section><h2>pgvector, Qdrant, OpenSearch, Milvus y servicios administrados: qué resuelve cada uno</h2><div class="prose"><p>La pregunta que hacen todos es «¿cuál es la mejor base vectorial?», y es la pregunta equivocada. La útil es «¿qué resuelve cada una y qué me queda de mi lado?». Son ejemplos del mercado a diciembre de 2026; la lista completa de opciones y sus servicios administrados es del <a href="https://aaramirez.github.io/rag-en-produccion/02-opciones-de-implementacion.html" target="_blank" rel="noopener">capítulo 2</a>.</p><div class="tbl"><table><thead><tr><th>Opción</th><th>Qué es</th><th>Qué resuelve</th><th>Qué queda de tu lado</th></tr></thead><tbody><tr><td><a href="https://github.com/pgvector/pgvector" target="_blank" rel="noopener">pgvector</a></td><td>Extensión de PostgreSQL</td><td>Vectores, texto, permisos y fragmentos en la misma base y la misma transacción; HNSW e IVFFlat; <code>halfvec</code>, <code>bit</code> y <code>sparsevec</code>; filtros con <b>SQL</b> (<i>Structured Query Language</i>, lenguaje de consulta estructurado) normal</td><td>Operar PostgreSQL; ajustar <code>ef_search</code> y los recorridos iterativos; el límite de 2.000 dimensiones indexadas para <code>vector</code> (4.000 para <code>halfvec</code>)</td></tr><tr><td><a href="https://qdrant.tech/" target="_blank" rel="noopener">Qdrant</a></td><td>Motor vectorial dedicado</td><td>Filtros dentro del recorrido, cuantización escalar, binaria y de producto, inquilinos con <code>is_tenant</code>, vectores dispersos</td><td>Un servicio más que desplegar, respaldar y asegurar</td></tr><tr><td><a href="https://opensearch.org/" target="_blank" rel="noopener">OpenSearch</a></td><td>Motor de búsqueda y analítica</td><td>Texto, vectores y filtros en un solo motor, con filtrado eficiente en Lucene, Faiss y JVector</td><td>Un clúster que dimensionar; la complejidad de un buscador</td></tr><tr><td><a href="https://milvus.io/" target="_blank" rel="noopener">Milvus</a></td><td>Base vectorial distribuida</td><td>Muchos tipos de índice (HNSW, IVF con cuantización y otros) pensados para volúmenes grandes</td><td>Operar un sistema distribuido con varias piezas</td></tr><tr><td>Servicios administrados de las nubes</td><td>Búsqueda o base vectorial como servicio</td><td>Operación, respaldo y escalado a cargo del proveedor</td><td>Dónde viven los datos, su retención y los límites del servicio (capítulo 2)</td></tr></tbody></table></div><p>Con esta tabla Rubén argumentó el <b>ADR 0009</b> «Índice en el PostgreSQL de la plataforma con pgvector»: HNSW con <code>m</code> 16 y <code>ef_construction</code> 64, y <b>una partición por clasificación</b> (<code>interno</code> y <code>confidencial</code>, cada una con su propio índice HNSW), que propone dentro del mismo ADR y que el capítulo 13 usa. Las razones, ninguna de velocidad: la plataforma ya opera PostgreSQL para sus registros; los permisos por documento y los fragmentos viven en la misma base y se actualizan en la misma transacción; el filtro de permisos es SQL; y para 52.000 fragmentos (y el crecimiento previsible) HNSW de pgvector alcanza, con la búsqueda exacta como referencia para medir. <b>Qdrant</b> queda como alternativa documentada para el caso de que el volumen o los filtros estrechos lo exijan. Valeria Quintero lo aprobó ese mismo viernes.</p><p>Así queda el esquema, con la sintaxis de la documentación de pgvector (no se ejecuta en las prácticas, que no requieren una base de datos):</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">CREATE EXTENSION IF NOT EXISTS vector;</span>
+<span class="ln"></span>
+<span class="ln">-- Los documentos: una fila por versión, con su clasificación, sus grupos y su vigencia</span>
+<span class="ln">CREATE TABLE documentos (</span>
+<span class="ln">  doc_id text NOT NULL,</span>
+<span class="ln">  fuente text NOT NULL,</span>
+<span class="ln">  titulo text NOT NULL,</span>
+<span class="ln">  version int NOT NULL,</span>
+<span class="ln">  clasificacion text NOT NULL,</span>
+<span class="ln">  grupos text[] NOT NULL,</span>
+<span class="ln">  valid_from date NOT NULL,</span>
+<span class="ln">  valid_to date,</span>
+<span class="ln">  huella text NOT NULL,</span>
+<span class="ln">  PRIMARY KEY (doc_id, version)</span>
+<span class="ln">);</span>
+<span class="ln"></span>
+<span class="ln">-- Los fragmentos, con clasificación, grupos y vigencia copiados del documento</span>
+<span class="ln">-- para filtrar sin JOIN. Partición por lista: una por clasificación.</span>
+<span class="ln">CREATE TABLE chunks (</span>
+<span class="ln">  chunk_id bigint GENERATED ALWAYS AS IDENTITY,</span>
+<span class="ln">  doc_id text NOT NULL,</span>
+<span class="ln">  version int NOT NULL,</span>
+<span class="ln">  texto text NOT NULL,</span>
+<span class="ln">  contexto text,</span>
+<span class="ln">  embedding vector(1024) NOT NULL,</span>
+<span class="ln">  tsv tsvector,</span>
+<span class="ln">  clasificacion text NOT NULL,</span>
+<span class="ln">  grupos text[] NOT NULL,</span>
+<span class="ln">  valid_from date NOT NULL,</span>
+<span class="ln">  valid_to date,</span>
+<span class="ln">  PRIMARY KEY (chunk_id, clasificacion)</span>
+<span class="ln">) PARTITION BY LIST (clasificacion);</span>
+<span class="ln">CREATE TABLE chunks_interno PARTITION OF chunks FOR VALUES IN ('interno');</span>
+<span class="ln">CREATE TABLE chunks_confidencial PARTITION OF chunks FOR VALUES IN ('confidencial');</span>
+<span class="ln"></span>
+<span class="ln">-- Un índice HNSW por partición (al crearlo en la tabla madre, PostgreSQL lo crea en cada una)</span>
+<span class="ln">CREATE INDEX chunks_hnsw ON chunks USING hnsw (embedding vector_cosine_ops) WITH (m = 16, ef_construction = 64);</span>
+<span class="ln">CREATE INDEX chunks_tsv ON chunks USING gin (tsv);</span>
+<span class="ln">CREATE INDEX chunks_grupos ON chunks USING gin (grupos);</span>
+<span class="ln"></span>
+<span class="ln">-- En producción cada versión de la tubería es una tabla con la forma de chunks</span>
+<span class="ln">-- (chunks_v1, luego chunks_v2) y la vista dice cuál atiende. El nombre lógico</span>
+<span class="ln">-- del índice sigue siendo knowledge-main.</span>
+<span class="ln">CREATE VIEW knowledge_main AS SELECT * FROM chunks_v1;</span>
+<span class="ln"></span>
+<span class="ln">SET hnsw.ef_search = 100;</span>
+<span class="ln">SELECT chunk_id, doc_id, texto</span>
+<span class="ln">FROM knowledge_main</span>
+<span class="ln">WHERE grupos &amp;&amp; ARRAY['grp-atencion']</span>
+<span class="ln">  AND valid_from &lt;= current_date</span>
+<span class="ln">  AND (valid_to IS NULL OR valid_to &gt;= current_date)</span>
+<span class="ln">ORDER BY embedding &lt;=&gt; $1</span>
+<span class="ln">LIMIT 5;</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 53 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Los filtros de permisos y de vigencia van en el <code>WHERE</code> de cada búsqueda, dentro de la consulta y nunca después de ordenar. El operador <code>&lt;=&gt;</code> es la distancia coseno, <code>&amp;&amp;</code> pregunta si dos arreglos comparten algún elemento y el índice <b>GIN</b> (<i>Generalized Inverted Index</i>, índice invertido generalizado) lo acelera. Con pocos valores distintos de un campo, la documentación de pgvector sugiere un índice parcial (<code>WHERE categoria = 123</code>); con muchos, particionar la tabla. Y la <b>seguridad por fila</b> (<i>row-level security</i>, <a href="https://www.postgresql.org/docs/current/ddl-rowsecurity.html" target="_blank" rel="noopener">documentación de PostgreSQL</a>) permite que sea la propia base la que aplique el permiso, como segunda línea de defensa (capítulo 13).</p></div></section>
+<section><h2>El índice como copia reconstruible: la fuente de verdad está en otro lado</h2><div class="prose"><p>Un principio que ahorra sustos: <b>el índice vectorial es una copia derivada</b>, no la fuente de verdad. La verdad son los documentos originales en sus fuentes, y el texto de cada fragmento, con sus metadatos, en una tabla propia de la plataforma. Los vectores salen de aplicar un modelo a ese texto, y se pueden recalcular.</p></div><figure class="fig fig-flujo" id="07-diagrama-6"><div class="lienzo"><svg viewBox="0 0 400 670" role="img" aria-label="El índice vectorial es una copia derivada. A la izquierda, la fuente de verdad: los documentos originales en sus carpetas y wikis, y la tabla de fragmentos con su texto y metadatos en la base de la plataforma. En el centro, la tubería de indexación con el modelo de embeddings. A la derecha, el índice vectorial. Si el índice se pierde o se corrompe, se reconstruye desde la fuente. Debajo, las tres protecciones: cifrado en reposo, red privada con TLS y respaldos con vencimiento.">
+<defs><marker id="c07d6-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="10" y="20" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="start">EL ÍNDICE SE PUEDE RECONSTRUIR; LA FUENTE NO</text>
+<rect x="60" y="40" width="280" height="84" rx="8" class="d-sis"/>
+<text x="200" y="62" class="t t-s t-b" style="font-size:13px" text-anchor="middle">Fuente de verdad</text>
+<text x="200" y="82" class="t t-s" style="font-size:12px" text-anchor="middle">documentos en sus fuentes</text>
+<text x="200" y="98" class="t t-s" style="font-size:12px" text-anchor="middle">tabla de fragmentos (texto + metadatos +</text>
+<text x="200" y="114" class="t t-s" style="font-size:12px" text-anchor="middle">versión)</text>
+<path d="M200 124L200 142" class="ln" style="stroke-width:1.6" marker-end="url(#c07d6-m)"/>
+<rect x="60" y="142" width="280" height="52" rx="8" class="c-tra"/>
+<text x="200" y="164" class="t t-s t-b" style="font-size:13px" text-anchor="middle">Tubería de indexación</text>
+<text x="200" y="184" class="t t-s" style="font-size:12px" text-anchor="middle">modelo de embeddings (versión fija)</text>
+<path d="M200 194L200 212" class="ln" style="stroke-width:1.6" marker-end="url(#c07d6-m)"/>
+<rect x="60" y="212" width="280" height="68" rx="8" class="c-enl"/>
+<text x="200" y="234" class="t t-s t-b" style="font-size:13px" text-anchor="middle">Índice vectorial</text>
+<text x="200" y="254" class="t t-s" style="font-size:12px" text-anchor="middle">vectores + id del fragmento</text>
+<text x="200" y="270" class="t t-s" style="font-size:12px" text-anchor="middle">copia derivada</text>
+<path d="M200 280L200 302" class="ln ln-d" style="stroke-width:1.6" marker-end="url(#c07d6-m)"/>
+<rect x="10" y="302" width="380" height="48" rx="8" class="caja" style="stroke-dasharray:5 4"/>
+<text x="200" y="324" class="t t-s" style="font-size:12px" text-anchor="middle">Si el índice se pierde: reconstruir desde la fuente de</text>
+<text x="200" y="340" class="t t-s" style="font-size:12px" text-anchor="middle">verdad (horas de cómputo, sin pérdida de datos)</text>
+<rect x="10" y="364" width="380" height="68" rx="8" class="caja"/>
+<text x="200" y="386" class="t t-s t-b" style="font-size:13px" text-anchor="middle">Cifrado en reposo</text>
+<text x="200" y="406" class="t t-s" style="font-size:12px" text-anchor="middle">disco de la base y respaldos</text>
+<text x="200" y="422" class="t t-s" style="font-size:12px" text-anchor="middle">claves fuera de la base</text>
+<rect x="10" y="440" width="380" height="68" rx="8" class="caja"/>
+<text x="200" y="462" class="t t-s t-b" style="font-size:13px" text-anchor="middle">Red privada y TLS</text>
+<text x="200" y="482" class="t t-s" style="font-size:12px" text-anchor="middle">sin puerto público</text>
+<text x="200" y="498" class="t t-s" style="font-size:12px" text-anchor="middle">una cuenta de servicio por tubería</text>
+<rect x="10" y="516" width="380" height="68" rx="8" class="caja"/>
+<text x="200" y="538" class="t t-s t-b" style="font-size:13px" text-anchor="middle">Respaldos con vencimiento</text>
+<text x="200" y="558" class="t t-s" style="font-size:12px" text-anchor="middle">35 días en el ejemplo</text>
+<text x="200" y="574" class="t t-s" style="font-size:12px" text-anchor="middle">un borrado pendiente se reaplica</text>
+<rect x="10" y="596" width="380" height="64" rx="8" class="caja" style="stroke-dasharray:5 4"/>
+<text x="200" y="618" class="t t-s" style="font-size:12px" text-anchor="middle">El respaldo del índice no es la única copia de nada: lo que</text>
+<text x="200" y="634" class="t t-s" style="font-size:12px" text-anchor="middle">no se puede reconstruir (los documentos) se respalda en su</text>
+<text x="200" y="650" class="t t-s" style="font-size:12px" text-anchor="middle">fuente.</text>
+</svg></div><figcaption><b>El índice se puede reconstruir; la fuente no.</b> A la izquierda, la fuente de verdad: los documentos en sus fuentes y la tabla de fragmentos con su texto, metadatos y versión. En el centro, la tubería de indexación con el modelo de embeddings. A la derecha, el índice vectorial. Si se pierde o se corrompe, se reconstruye desde la fuente. Abajo, las tres protecciones: cifrado en reposo, red privada con TLS (<i>Transport Layer Security</i>, seguridad de la capa de transporte) y respaldos con vencimiento.</figcaption></figure><div class="prose"><p>Tiene tres consecuencias. Primera: perder el índice es un incidente de tiempo, no de datos: se reconstruye (en horas de cómputo para 52.000 fragmentos) y mientras tanto la consulta puede degradarse a búsqueda léxica. Segunda: cada cambio de lo que genera los vectores (modelo, partición, contexto) es una reconstrucción, que el <a href="https://aaramirez.github.io/rag-en-produccion/08-indice-vivo.html" target="_blank" rel="noopener">capítulo 8</a> hace sin cortar el servicio. Tercera: <b>borrar</b> una persona del índice no es lo mismo que borrarla de todas partes: un vector borrado en un HNSW suele quedar como borrado lógico hasta que una compactación o una reconstrucción lo elimina (pgvector, por ejemplo, documenta <code>VACUUM</code> y recomienda un <code>REINDEX</code> previo porque vaciar un HNSW tarda). El mecanismo y la prueba de borrado son del capítulo 8.</p></div></section>
+<section><h2>Cifrado, red y respaldos de la base vectorial</h2><div class="prose"><p>Los vectores no son un derivado inocente: contienen información del texto, y trabajos como Vec2Text (<a href="https://arxiv.org/abs/2310.06816" target="_blank" rel="noopener">arXiv 2310.06816</a>) muestran que a partir de un embedding se puede reconstruir buena parte del texto original. Por eso la base vectorial se protege como la base de los documentos de los que sale, no como un índice. El <a href="https://aaramirez.github.io/rag-en-produccion/14-datos-personales.html" target="_blank" rel="noopener">capítulo 14</a> trata el riesgo de fondo; aquí, lo operativo.</p><ul><li><b>Cifrado en reposo.</b> Los discos o volúmenes de la base, y de sus respaldos, cifrados, con las claves fuera de la base. Verifica qué ofrece tu versión de la base o el servicio administrado: algunas ediciones se apoyan en el cifrado del disco o del volumen y no en uno propio.</li><li><b>Red y TLS.</b> La base no tiene un puerto público: solo la alcanzan las tuberías y el servicio de consulta, dentro de una red privada, con TLS y una <b>cuenta de servicio</b> distinta para cada una, con los mínimos permisos: quien indexa escribe, quien consulta solo lee.</li><li><b>Respaldos.</b> El respaldo nocturno de la base de la empresa ficticia vive 35 días, más que los 30 del requisito de borrado del ADR 0008: es una <b>excepción documentada</b> por Irene Castaño y la delegada de protección de datos. No se edita: contiene lo que se había borrado de la base viva. Se documenta, se deja vencer, y si algún día se restaura, los borrados pendientes se vuelven a aplicar (capítulo 14). Como el índice es reconstruible, el respaldo que más importa es el de lo que no lo es: los documentos y la tabla de fragmentos.</li><li><b>Registros de consulta.</b> Qué se buscó puede ser tan sensible como el índice: se registran los identificadores de los fragmentos, no el texto, salvo lo que el capítulo 16 decida y por el plazo de la clasificación.</li></ul><p>Irene Castaño leyó la lista y puso una condición: la prueba de restauración de un respaldo, trimestral, ejecutada en un entorno aislado y con el borrado pendiente reaplicado antes de abrir al público.</p></div><div class="ml"><b>En la práctica</b><p><b>El viernes del ADR.</b> Valeria preguntó si la elección de pgvector se podía deshacer. Rubén abrió el esquema de <code>chunks</code> y mostró que el texto, los metadatos y los grupos viven en columnas normales: si un día hay que cambiar a Qdrant, se exportan los fragmentos, se recalculan o se copian los vectores y se mueve la vista <code>knowledge_main</code> del capítulo 6. «El índice es la parte barata de cambiar», dijo. «Lo caro es dejar los permisos en el índice y no en una tabla.» Antes de cerrar, Adrián pidió dejar anotada la práctica de esta semana: en las pruebas, cada índice nuevo se compara con la búsqueda exacta sobre las mismas 100 preguntas, y no entra si pierde más de un punto de exhaustividad frente a ella.</p></div></section>
+<section><h2>La práctica recomendada</h2><div class="prose"><p>La práctica recomendada: <b>Elige la base por cómo filtra y cómo se opera, no por un benchmark de velocidad.</b></p><p>Mide la búsqueda exacta antes de pedir un índice, usa la búsqueda exacta como referencia para medir el índice, prueba los filtros con permisos estrechos (no solo con el promedio), guarda el texto y los permisos en una tabla propia y trata el índice como una copia que se puede reconstruir.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿Para qué sirve la búsqueda exacta si ya hay un índice aproximado?</summary><p>Para medir el índice: se compara la lista que devuelve con la exacta y se obtiene su exhaustividad. A escala chica (52.000 fragmentos, 12 ms en el ejemplo) también puede ser suficiente.</p></details><details><summary>¿Qué hacen <code>m</code>, <code>ef_construction</code> y <code>ef_search</code> en un HNSW?</summary><p><code>m</code> es el número de vecinos de cada nodo; <code>ef_construction</code>, cuántos candidatos se evalúan al insertar; <code>ef_search</code>, cuántos se mantienen al buscar. Las dos primeras se pagan al construir; la última se mueve en cada consulta.</p></details><details><summary>¿Por qué filtrar después de buscar puede dejar a una persona sin resultados?</summary><p>Porque el índice devuelve primero los <code>ef</code> candidatos más cercanos de todo el índice y luego se descartan los que la persona no puede ver; si casi todo es de otro grupo, quedan pocos o ninguno aunque existan otros permitidos.</p></details><details><summary>¿Qué hace la búsqueda iterativa de pgvector?</summary><p>Si tras filtrar faltan resultados, sigue buscando más candidatos hasta reunir los pedidos o llegar a un tope (<code>hnsw.max_scan_tuples</code>).</p></details><details><summary>¿Cuándo conviene una colección por área y cuándo un filtro en una sola?</summary><p>Una por área cuando hay pocos inquilinos muy distintos que necesitan aislamiento fuerte; un filtro cuando son muchos, comparten documentos o sus permisos cambian a menudo.</p></details><details><summary>Si el índice se corrompe, ¿qué se pierde?</summary><p>Tiempo, no datos: los vectores se recalculan desde la tabla de fragmentos y los documentos. Por eso la fuente de verdad se respalda aparte del índice.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Cómo elige HNSW los vecinos de un nodo nuevo (la heurística de selección frente a quedarse con los más cercanos) y por qué importa en datos con grupos?<small>Pista: busca «HNSW neighbor selection heuristic Malkov».</small></li><li>¿Cómo se entrena un cuantizador de producto (<i>product quantization</i>) y qué pierde frente a la cuantización escalar?<small>Pista: busca «product quantization vector search explained».</small></li><li>¿Qué es DiskANN y en qué se diferencia de HNSW cuando el índice no cabe en RAM?<small>Pista: busca «DiskANN Vamana graph disk».</small></li><li>¿Cómo funciona la seguridad por fila de PostgreSQL y cómo se escribe una política <code>CREATE POLICY</code> que use el usuario de la sesión?<small>Pista: busca «PostgreSQL row level security CREATE POLICY current_setting».</small></li><li>¿Qué es <code>EXPLAIN (ANALYZE)</code> y cómo se usa para ver si una consulta usó el índice HNSW o recorrió la tabla completa?<small>Pista: busca «pgvector EXPLAIN ANALYZE index scan».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://aaramirez.github.io/bases-de-datos/09-almacenamiento-e-indices.html" target="_blank" rel="noopener">Bases de datos: almacenamiento e índices <small>cómo funciona un índice en una base de datos</small></a><a class="vid" href="https://arxiv.org/abs/1603.09320" target="_blank" rel="noopener">HNSW: Malkov y Yashunin <small>el artículo original, en inglés</small></a><a class="vid" href="https://github.com/pgvector/pgvector" target="_blank" rel="noopener">pgvector <small>HNSW, IVFFlat, filtros y recorridos iterativos, en inglés</small></a><a class="vid" href="https://qdrant.tech/documentation/guides/multiple-partitions/" target="_blank" rel="noopener">Qdrant: multitenancy <small>cómo separa inquilinos, en inglés</small></a><a class="vid" href="https://qdrant.tech/documentation/concepts/indexing/" target="_blank" rel="noopener">Qdrant: indexación <small>índices de carga útil y HNSW filtrable, en inglés</small></a><a class="vid" href="https://docs.opensearch.org/latest/vector-search/filter-search-knn/efficient-knn-filtering/" target="_blank" rel="noopener">OpenSearch: filtrado eficiente de k-NN <small>en inglés</small></a><a class="vid" href="https://milvus.io/docs/index-explained.md" target="_blank" rel="noopener">Milvus: índices explicados <small>los tipos de índice, en inglés</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+  const raiz=document.querySelector('[id="07-lab-1"]');
+  const $=s=>raiz.querySelector(s);
+  const NS='http://www.w3.org/2000/svg';
+  function rnd(s){return function(){s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+  const f=n=>String(n).replace('.',',');
+  // 70 puntos fijos en 6 grupos
+  const r0=rnd(11),PT=[];
+  const C=[[20,22],[70,18],[48,50],[18,76],[78,70],[52,86]];
+  for(let i=0;i<70;i++){const c=C[i%6];PT.push([Math.max(3,Math.min(97,c[0]+(r0()-.5)*30)),Math.max(3,Math.min(97,c[1]+(r0()-.5)*26))]);}
+  const X=v=>12+v*3.76,Y=v=>12+v*2.76;
+  const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+  let cuenta=0;
+  const d=(q,i)=>{cuenta++;return dist(q,PT[i]);};
+  function construir(M){
+    const r=rnd(5),mL=1/Math.log(Math.max(M,2));
+    const niv=PT.map(()=>Math.floor(-Math.log(1-r())*mL));
+    const capas=[];
+    for(let l=0;l<=Math.max(...niv);l++)capas.push(new Map());
+    let entrada=-1;
+    function capaBuscar(q,eps,ef,l,vis){
+      const visto=new Set(eps),cand=[],res=[];
+      eps.forEach(e=>{const x=d(q,e);cand.push([x,e]);res.push([x,e]);if(vis)vis.add(e);});
+      while(cand.length){
+        cand.sort((a,b)=>a[0]-b[0]);const [x,c]=cand.shift();
+        res.sort((a,b)=>a[0]-b[0]);
+        if(res.length>=ef&&x>res[Math.min(ef,res.length)-1][0])break;
+        for(const n of capas[l].get(c)){
+          if(visto.has(n))continue;visto.add(n);
+          const y=d(q,n);if(vis)vis.add(n);
+          res.sort((a,b)=>a[0]-b[0]);
+          if(res.length<ef||y<res[Math.min(ef,res.length)-1][0]){cand.push([y,n]);res.push([y,n]);}
+        }
+      }
+      res.sort((a,b)=>a[0]-b[0]);return res.slice(0,ef);
+    }
+    for(let i=0;i<PT.length;i++){
+      for(let l=0;l<=niv[i];l++)capas[l].set(i,[]);
+      if(entrada<0){entrada=i;continue;}
+      let ep=[entrada];
+      for(let l=niv[entrada];l>niv[i];l--)ep=[capaBuscar(PT[i],ep,1,l)[0][1]];
+      for(let l=Math.min(niv[i],niv[entrada]);l>=0;l--){
+        const cand=capaBuscar(PT[i],ep,16,l);
+        const mx=l===0?2*M:M;
+        const vec=cand.filter(o=>o[1]!==i).slice(0,M).map(o=>o[1]);
+        capas[l].set(i,vec.slice());
+        vec.forEach(n=>{const a=capas[l].get(n);a.push(i);
+          if(a.length>mx){a.sort((u,v)=>dist(PT[n],PT[u])-dist(PT[n],PT[v]));capas[l].set(n,a.slice(0,mx));}});
+        ep=cand.map(o=>o[1]);
+      }
+      if(niv[i]>niv[entrada])entrada=i;
+    }
+    return {capas,niv,entrada,capaBuscar};
+  }
+  let G=null,Gm=0;
+  const svg=$('#rg07l1-svg');
+  function el(n,a){const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);return e;}
+  function pintar(){
+    const M=+$('#rg07l1-m').value,ef=+$('#rg07l1-e').value,q=[+$('#rg07l1-x').value,+$('#rg07l1-y').value];
+    $('#rg07l1-mo').textContent=M;$('#rg07l1-eo').textContent=ef;$('#rg07l1-xo').textContent=q[0];$('#rg07l1-yo').textContent=q[1];
+    if(!G||Gm!==M){G=construir(M);Gm=M;}
+    // búsqueda: baja por las capas con ef=1 y en la capa 0 usa ef
+    cuenta=0;
+    const ruta=[];let ep=[G.entrada];ruta.push([G.niv[G.entrada],G.entrada]);
+    const top=G.capas.length-1;
+    for(let l=top;l>0;l--){const r=G.capaBuscar(q,ep,1,l);ep=[r[0][1]];ruta.push([l-1,ep[0]]);}
+    const vis=new Set();
+    const res=G.capaBuscar(q,ep,Math.max(ef,3),0,vis);
+    const K=3,mejores=res.slice(0,K).map(o=>o[1]);
+    const verd=PT.map((p,i)=>[dist(q,p),i]).sort((a,b)=>a[0]-b[0]).slice(0,K).map(o=>o[1]);
+    const hit=mejores.filter(i=>verd.includes(i)).length;
+    svg.innerHTML='';
+    G.capas[0].forEach((vs,i)=>vs.forEach(j=>{if(j>i||!G.capas[0].get(j).includes(i))svg.appendChild(el('line',{x1:X(PT[i][0]),y1:Y(PT[i][1]),x2:X(PT[j][0]),y2:Y(PT[j][1]),class:'e'}));}));
+    for(let k=1;k<ruta.length;k++){const a=PT[ruta[k-1][1]],b=PT[ruta[k][1]];if(ruta[k-1][1]!==ruta[k][1])svg.appendChild(el('line',{x1:X(a[0]),y1:Y(a[1]),x2:X(b[0]),y2:Y(b[1]),class:'u'}));}
+    PT.forEach((p,i)=>{
+      let c='n';if(G.niv[i]>0)c+=' t';if(vis.has(i))c+=' v';if(mejores.includes(i))c+=' r';else if(verd.includes(i))c+=' f';
+      svg.appendChild(el('circle',{cx:X(p[0]),cy:Y(p[1]),r:mejores.includes(i)?6:4.5,class:c}));});
+    const e=PT[G.entrada];const t=el('text',{x:X(e[0])+7,y:Y(e[1])-6});t.textContent='entrada';svg.appendChild(t);
+    svg.appendChild(el('path',{d:`M${X(q[0])} ${Y(q[1])-10}l3 6.5 7 1-5 5 2 7.5-7-4-7 4 2-7.5-5-5 7-1z`,class:'q'}));
+    let msg=`Visitó ${vis.size} de 70 nodos en la capa base (${cuenta} distancias en total, contra 70 de la búsqueda exacta) y encontró ${hit} de los 3 vecinos verdaderos: exhaustividad ${f((hit/3).toFixed(2))}. `;
+    if(hit<3)msg+=`Los nodos con borde naranja eran vecinos verdaderos y quedaron fuera: sube los candidatos (ef_search) o los vecinos por nodo (m).`;
+    else if(ef<=3&&vis.size<30)msg+='Con pocos candidatos acertó y gastó poco: prueba mover la pregunta a otra zona y mira si sigue acertando.';
+    else msg+=ef>=12?'Con muchos candidatos se parece cada vez más a la búsqueda exacta: más exhaustividad, más pasos.':'Sube o baja los candidatos y mira el equilibrio entre pasos y exhaustividad.';
+    $('#rg07l1-out').innerHTML='<span>'+msg+' Capas del índice: '+(G.capas.length)+'.</span>';
+  }
+  function mover(e){const r=svg.getBoundingClientRect();
+    const x=(e.clientX-r.left)/r.width*400,y=(e.clientY-r.top)/r.height*300;
+    $('#rg07l1-x').value=Math.max(0,Math.min(100,Math.round((x-12)/3.76)));
+    $('#rg07l1-y').value=Math.max(0,Math.min(100,Math.round((y-12)/2.76)));pintar();}
+  let arr=false;
+  svg.addEventListener('pointerdown',e=>{arr=true;mover(e);});
+  svg.addEventListener('pointermove',e=>{if(arr)mover(e);});
+  window.addEventListener('pointerup',()=>{arr=false;});
+  svg.addEventListener('keydown',e=>{const dl={ArrowLeft:[-2,0],ArrowRight:[2,0],ArrowUp:[0,-2],ArrowDown:[0,2]}[e.key];if(!dl)return;e.preventDefault();
+    $('#rg07l1-x').value=Math.max(0,Math.min(100,+$('#rg07l1-x').value+dl[0]));$('#rg07l1-y').value=Math.max(0,Math.min(100,+$('#rg07l1-y').value+dl[1]));pintar();});
+  const AZAR=[[30,40],[75,22],[50,60],[15,85],[88,75],[55,12]];let ia=0;
+  $('#rg07l1-azar').addEventListener('click',()=>{ia=(ia+1)%AZAR.length;$('#rg07l1-x').value=AZAR[ia][0];$('#rg07l1-y').value=AZAR[ia][1];pintar();});
+  raiz.querySelectorAll('input[type=range]').forEach(e=>{e.addEventListener('input',pintar);e.addEventListener('change',pintar);});
+  pintar();
+})();
+</script>
+<script>
+(function(){
+  const raiz=document.querySelector('[id="07-lab-2"]');
+  const $=s=>raiz.querySelector(s);
+  const A='grp-atencion',Fi='grp-finanzas',T='grp-tecnicos',P='grp-ai-piloto';
+  const F=[
+    ['POL-FIN-013 (reembolsos mayores, 1)',[Fi]],['FIN-CIE-003 (cierre contable, 1)',[Fi]],['POL-FIN-013 (reembolsos mayores, 2)',[Fi]],
+    ['POL-FIN-012 v4 (tope de 100 USD)',[A,Fi]],['Aprobación de reembolsos de finanzas',[Fi]],['FIN-CIE-003 (cierre contable, 2)',[Fi]],
+    ['Conciliación de cobros duplicados',[Fi]],['MAN-AT-021 (guía de reclamos)',[A]],['POL-FIN-012 v4 (nota de crédito)',[A,Fi]],
+    ['FIN-CIE-004 (cierre de reembolsos)',[Fi]],['Notas de crédito: contabilidad',[Fi]],['Reembolsos de gastos del personal',[Fi]],
+    ['ARQ-007 (portal de clientes, pagos)',[P]],['MAN-AT-087 (casos de facturación)',[A]],['POL-FIN-020 (reconexión)',[A,Fi]],
+    ['Cobros: arquitectura del servicio',[P]],['MAN-TEC-044 (código E-214)',[T,A]],['Wiki: cambio de equipo',[T,A]],
+    ['MAN-AT-030 (devolución del dinero)',[A]],['Glosario de facturación',[A,Fi,T,P]],['MAN-TEC-051 (hoja de instalación)',[T]],
+    ['Estándares de código',[P]],['Políticas de seguridad',[P]],['Calendario de pagos de finanzas',[Fi]]];
+  const G={at:[A],fi:[Fi],te:[T],pi:[P]};
+  const puede=(acl,g)=>acl.some(x=>g.includes(x));
+  function pintar(){
+    const g=G[$('#rg07l2-p').value],m=$('#rg07l2-m').value,ef=+$('#rg07l2-e').value,K=+$('#rg07l2-k').value,tope=+$('#rg07l2-t').value;
+    $('#rg07l2-eo').textContent=ef;$('#rg07l2-ko').textContent=K;$('#rg07l2-to').textContent=tope;
+    const ok=F.map(r=>puede(r[1],g));
+    const disponibles=ok.filter(Boolean).length;
+    let ventana,res=[],rondas=1;
+    if(m==='d'){ventana=ef;res=F.map((r,i)=>i).slice(0,ef).filter(i=>ok[i]).slice(0,K);}
+    else if(m==='u'){res=F.map((r,i)=>i).filter(i=>ok[i]).slice(0,K);ventana=res.length?res[res.length-1]+1:F.length;}
+    else{let e=ef;while(true){const r=F.map((x,i)=>i).slice(0,e).filter(i=>ok[i]);res=r.slice(0,K);if(res.length>=K||e>=tope||e>=F.length)break;e=Math.min(e*2,tope);rondas++;}ventana=Math.min(e,F.length);}
+    const set=new Set(res);
+    $('#rg07l2-tb').innerHTML=F.map((r,i)=>{
+      let c='no',e='fuera de la búsqueda';
+      if(set.has(i)){c='ok';e='llega al modelo';}
+      else if(i<ventana&&!ok[i]){c='dd';e='descartado por permiso';}
+      else if(i<ventana){c='no';e='permitido, pero sobra (K)';}
+      return `<tr class="${c}"><td class="n">${i+1}</td><td>${r[0]}</td><td>${r[1].length===4?'todos':r[1].join(', ')}</td><td class="rg07l2-e">${e}</td></tr>`;}).join('');
+    const util=res.length,posibles=Math.min(K,disponibles);
+    let msg=`Recibe ${util} de ${K} fragmentos pedidos (hay ${disponibles} que esta persona puede ver). `;
+    if(m==='d'){msg+=util<posibles?`Filtrar después buscó ${ef} candidatos y la mayoría eran de otro grupo: pierde ${posibles-util} fragmento${posibles-util>1?'s':''} que existían para esta persona.`:'Esta vez los candidatos alcanzaron; baja los candidatos o cambia de persona y mira cuándo deja de alcanzar.';}
+    else if(m==='u'){msg+=`Filtrar durante el recorrido llena el K con fragmentos permitidos, pero tuvo que mirar los ${ventana} primeros del índice: es más trabajo cuanto menos puede ver la persona.`;}
+    else{
+      if(util>=posibles)msg+=rondas>1?`La búsqueda iterativa repitió ${rondas-1} vez${rondas>2?'es':''} con más candidatos y llegó a ${ventana}: sin ese reintento habría devuelto menos.`:`Los ${ventana} candidatos iniciales alcanzaron y no hubo que repetir.`;
+      else msg+=rondas>1?`Repitió ${rondas-1} vez${rondas>2?'es':''} y se detuvo en el tope de ${ventana} candidatos con menos de lo posible: el tope protege el tiempo de respuesta, a costa de resultados.`:`El tope (${tope}) no deja más candidatos que los iniciales (${ef}), así que no pudo repetir: sube el tope.`;}
+    $('#rg07l2-out').innerHTML='<span>'+msg+'</span>';
+  }
+  raiz.querySelectorAll('select,input').forEach(e=>{e.addEventListener('input',pintar);e.addEventListener('change',pintar);});
+  pintar();
+})();
+</script>
+</body>
+</html>

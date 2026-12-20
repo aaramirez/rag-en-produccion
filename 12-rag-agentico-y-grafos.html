@@ -1,0 +1,551 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>RAG agéntico y grafos · RAG en producción · RAG en producción</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Cómo construir, asegurar y operar un sistema de generación aumentada por recuperación (RAG) que responde con los documentos de la empresa: las opciones de implementación (servicio administrado, plataforma abierta, framework o a la medida), la evaluación primero, la tubería de indexación (documentos, partición, embeddings, base vectorial, frescura), la tubería de consulta (búsqueda híbrida, reordenamiento, reescritura, citas, RAG agéntico y GraphRAG) y la seguridad y la privacidad de punta a punta: permisos, datos personales, borrado, ataques y operación.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="rag-agentico-y-grafos">
+<header class="topbar"><a class="brand" href="index.html">RAG en <b>producción</b></a><span class="eyebrow">Curso visual e interactivo · Datos e inteligencia artificial</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 12 DE 16</span><h1>Más allá de buscar una vez: RAG agéntico, GraphRAG y datos estructurados</h1><p class="lede">Una búsqueda trae los fragmentos más parecidos a la pregunta, y eso no sirve cuando la respuesta hay que construirla: comparar dos versiones, contar filas de una tabla, resumir todo un conjunto de documentos o seguir quién depende de quién. Este capítulo muestra tres técnicas para esas preguntas, el agente que planifica, el grafo de conocimiento y la consulta a una tabla, con lo que cuestan en dinero, en tiempo y en riesgos.</p><p class="descargas"><a href="12-rag-agentico-y-grafos.md" download>Descargar en Markdown (.md)</a><a href="curso-completo.md" download>El curso completo (.md)</a></p></header>
+<section><h2>Preguntas que una búsqueda no responde: comparar, sumar y relacionar</h2><div class="prose"><p><b>Jueves 27 de mayo de 2027</b> (la historia es ficción, igual que los datos). Óscar Lizarazo, analista de finanzas y dueño de la fuente <code>kb-politicas-finanzas</code>, hace una pregunta que prepara para la reunión del lunes: «¿Qué cambió entre la versión 3 y la 4 de la política de reembolsos y cuántos reembolsos de más de 100 USD hubo en abril de 2027?» (Q-061). El asistente de la versión 5 hace lo correcto con lo que tiene: describe la política vigente, con cita, y dice que el número de abril no está en los documentos. Es honesto y no le sirve a Óscar. Rubén Aldana, que dirige el paso a producción del sistema de generación aumentada por recuperación (<i>retrieval-augmented generation</i>, RAG), revisa las 100 preguntas con respuesta del conjunto dorado (<i>golden set</i>, las preguntas con respuesta conocida del capítulo 3): casi todas se resuelven con una búsqueda, y las que no, son pocas, pero son las que finanzas más pide. Eso decide el alcance: no se cambia la tubería de todos, se abre un carril aparte para las preguntas que lo necesitan.</p></div><div class="analogia"><b>Imagínalo así</b><p>Un bibliotecario te trae el libro correcto en segundos, y eso es una búsqueda. No te dice cuántos libros de la sala hablan de reembolsos, ni qué cambió entre la primera y la segunda edición, ni de qué trata en conjunto toda la sala. Para eso necesitas un investigador con método (el agente), un catálogo temático (el grafo) o un contador (la consulta a la tabla).</p></div><div class="prose"><p>Una búsqueda devuelve los <i>k</i> fragmentos más parecidos a la pregunta. Si la respuesta está entera en uno de ellos, funciona. Falla cuando la respuesta <b>no está en ningún fragmento</b> y hay que construirla con varias piezas. Hay cuatro clases de pregunta, y cada una pide algo distinto:</p><ul><li><b>Comparar o combinar fuentes:</b> «qué cambió entre la v3 y la v4». Hay que traer dos textos, cada uno con su filtro de versión, y contrastarlos. Una búsqueda trae los fragmentos más parecidos a la pregunta, que serán casi todos de una sola versión.</li><li><b>Contar, sumar o promediar:</b> «cuántos reembolsos de más de 100 USD hubo en abril». El número no está escrito en ningún documento y un modelo no cuenta fragmentos. Está en una tabla, y se obtiene con una consulta SQL (<i>Structured Query Language</i>, el lenguaje de consulta de las bases de datos).</li><li><b>Relacionar:</b> «qué servicios se ven afectados si cambia la base de datos». La respuesta es una cadena de relaciones (A usa B, B usa C) repartida en muchos documentos.</li><li><b>Resumir todo el conjunto:</b> «qué temas se repiten en los 250 documentos de arquitectura». Ningún conjunto de cinco fragmentos representa 250 documentos.</li></ul></div><figure class="fig fig-comparacion" id="12-diagrama-1"><div class="lienzo"><svg viewBox="0 0 400 540" role="img" aria-label="Qué técnica para qué tipo de pregunta. Un dato que está en un documento: RAG simple. Comparar o combinar varias fuentes, o juntar documentos con una tabla: RAG agéntico. Resumir un conjunto grande de documentos o seguir relaciones de varios saltos: GraphRAG. Contar, sumar o promediar en una tabla: texto a SQL. Un dato vivo de una persona, como un saldo: una herramienta que consulta el sistema, sin recuperar documentos">
+<defs><marker id="c12d1-f" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="200" y="20" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="middle">LA PREGUNTA DECIDE LA TÉCNICA</text>
+<rect x="11.7" y="38" width="188.3" height="82" rx="8" class="caja"/>
+<text x="105.8" y="66.5" class="t t-b" style="font-size:14px;" text-anchor="middle">Un dato en un</text>
+<text x="105.8" y="83.5" class="t t-b" style="font-size:14px;" text-anchor="middle">documento</text>
+<text x="105.8" y="100.5" class="t t-s" style="font-size:12px;" text-anchor="middle">«¿hasta qué monto…?»</text>
+<path d="M200.0 79L218.3 79" class="ln" style="stroke-width:1.6" marker-end="url(#c12d1-f)"/>
+<rect x="218.3" y="38" width="170.0" height="82" rx="8" class="c-enl"/>
+<text x="303.3" y="75.0" class="t t-b" style="font-size:14px;" text-anchor="middle">RAG simple</text>
+<text x="303.3" y="92.0" class="t t-s" style="font-size:12px;" text-anchor="middle">1 búsqueda</text>
+<rect x="11.7" y="136" width="188.3" height="82" rx="8" class="caja"/>
+<text x="105.8" y="164.5" class="t t-b" style="font-size:14px;" text-anchor="middle">Comparar o combinar</text>
+<text x="105.8" y="181.5" class="t t-b" style="font-size:14px;" text-anchor="middle">fuentes</text>
+<text x="105.8" y="198.5" class="t t-s" style="font-size:12px;" text-anchor="middle">«¿qué cambió… y cuántos…?»</text>
+<path d="M200.0 177L218.3 177" class="ln" style="stroke-width:1.6" marker-end="url(#c12d1-f)"/>
+<rect x="218.3" y="136" width="170.0" height="82" rx="8" class="c-tra"/>
+<text x="303.3" y="173.0" class="t t-b" style="font-size:14px;" text-anchor="middle">RAG agéntico</text>
+<text x="303.3" y="190.0" class="t t-s" style="font-size:12px;" text-anchor="middle">plan, varias búsquedas</text>
+<rect x="11.7" y="234" width="188.3" height="82" rx="8" class="caja"/>
+<text x="105.8" y="271.0" class="t t-b" style="font-size:14px;" text-anchor="middle">Resumir o relacionar</text>
+<text x="105.8" y="288.0" class="t t-s" style="font-size:12px;" text-anchor="middle">«¿qué temas se repiten?»</text>
+<path d="M200.0 275L218.3 275" class="ln" style="stroke-width:1.6" marker-end="url(#c12d1-f)"/>
+<rect x="218.3" y="234" width="170.0" height="82" rx="8" class="c-apl"/>
+<text x="303.3" y="271.0" class="t t-b" style="font-size:14px;" text-anchor="middle">GraphRAG</text>
+<text x="303.3" y="288.0" class="t t-s" style="font-size:12px;" text-anchor="middle">grafo y resúmenes</text>
+<rect x="11.7" y="332" width="188.3" height="82" rx="8" class="caja"/>
+<text x="105.8" y="360.5" class="t t-b" style="font-size:14px;" text-anchor="middle">Contar o sumar en</text>
+<text x="105.8" y="377.5" class="t t-b" style="font-size:14px;" text-anchor="middle">tabla</text>
+<text x="105.8" y="394.5" class="t t-s" style="font-size:12px;" text-anchor="middle">«¿cuántos en abril?»</text>
+<path d="M200.0 373L218.3 373" class="ln" style="stroke-width:1.6" marker-end="url(#c12d1-f)"/>
+<rect x="218.3" y="332" width="170.0" height="82" rx="8" class="c-red"/>
+<text x="303.3" y="369.0" class="t t-b" style="font-size:14px;" text-anchor="middle">Texto a SQL</text>
+<text x="303.3" y="386.0" class="t t-s" style="font-size:12px;" text-anchor="middle">consulta con permisos</text>
+<rect x="11.7" y="430" width="188.3" height="82" rx="8" class="caja"/>
+<text x="105.8" y="458.5" class="t t-b" style="font-size:14px;" text-anchor="middle">Dato vivo de una</text>
+<text x="105.8" y="475.5" class="t t-b" style="font-size:14px;" text-anchor="middle">persona</text>
+<text x="105.8" y="492.5" class="t t-s" style="font-size:12px;" text-anchor="middle">«¿saldo de Fabián Lugo?»</text>
+<path d="M200.0 471L218.3 471" class="ln" style="stroke-width:1.6" marker-end="url(#c12d1-f)"/>
+<rect x="218.3" y="430" width="170.0" height="82" rx="8" class="c-fis"/>
+<text x="303.3" y="467.0" class="t t-b" style="font-size:14px;" text-anchor="middle">Herramienta</text>
+<text x="303.3" y="484.0" class="t t-s" style="font-size:12px;" text-anchor="middle">el sistema, no el índice</text>
+</svg></div><figcaption><b>La pregunta decide la técnica.</b> Un dato en un documento se resuelve con un RAG simple; combinar fuentes, con un agente; resumir o relacionar, con un grafo; contar, con una consulta a la tabla; y un dato vivo de una persona, con una herramienta que consulta el sistema, sin documentos.</figcaption></figure><div class="prose"><p>La pregunta de Óscar mezcla dos clases (comparar y contar), por eso ninguna técnica sola la resuelve. La regla de este capítulo es del tipo «primero la evidencia»: se agrega una técnica cuando el conjunto dorado (capítulo <a href="https://aaramirez.github.io/rag-en-produccion/03-evaluar-primero.html" target="_blank" rel="noopener">03</a>) muestra preguntas que una búsqueda no resuelve, y se mide si la técnica las resuelve sin empeorar el resto. Y el enrutador del capítulo <a href="https://aaramirez.github.io/rag-en-produccion/10-entender-la-pregunta.html" target="_blank" rel="noopener">10</a> manda a cada pregunta por su camino: la mayoría sigue por el camino simple.</p></div></section>
+<section><h2>RAG agéntico: planificar, buscar, evaluar si alcanza y volver a buscar</h2><div class="prose"><p>El <b>RAG agéntico</b> (<i>agentic RAG</i>) cambia quién decide la búsqueda: en lugar de una consulta fija, el modelo planifica qué buscar, con qué herramienta, mira lo que encontró y decide si alcanza o si debe buscar otra vez. El bucle tiene cuatro pasos (planificar, buscar, evaluar y responder), y cada vuelta puede repetirlos. La idea de intercalar razonar y actuar viene de ReAct (<a href="https://arxiv.org/abs/2210.03629" target="_blank" rel="noopener">Yao y otros, 2022</a>). La de juzgar si lo recuperado sirve, de trabajos como Self-RAG (<a href="https://arxiv.org/abs/2310.11511" target="_blank" rel="noopener">Asai y otros, 2023</a>), donde el modelo aprende a decidir cuándo buscar y a criticar lo encontrado, y CRAG (<a href="https://arxiv.org/abs/2401.15884" target="_blank" rel="noopener">Yan y otros, 2024</a>), que evalúa la calidad de lo recuperado y corrige. Los frameworks para armar agentes, como LlamaIndex o LangGraph, traen este bucle hecho; tienen su propio curso: <a href="https://aaramirez.github.io/frameworks-de-agentes/temario.html" target="_blank" rel="noopener">Frameworks de agentes</a>.</p></div><figure class="fig fig-flujo" id="12-diagrama-2"><div class="lienzo"><svg viewBox="0 0 400 560" role="img" aria-label="Bucle de un RAG agéntico. La pregunta entra a planificar, que la parte en subpreguntas. Buscar usa una herramienta, que puede ser la búsqueda en el índice o una consulta SQL, siempre con los permisos de quien pregunta. Evaluar decide si lo reunido alcanza. Si alcanza, se responde con citas. Si no alcanza, se reformula y se vuelve a buscar, hasta un máximo de reintentos. Un cuadro lateral muestra los límites que cortan el bucle: pasos, reintentos, tiempo y costo, tras los cuales se abstiene">
+<defs><marker id="c12d2-f" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="200" y="20" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="middle">EL BUCLE DEL AGENTE</text>
+<rect x="16.7" y="36" width="208.3" height="46" rx="8" class="d-sis"/>
+<text x="120.8" y="55.0" class="t t-b" style="font-size:14px;" text-anchor="middle">Pregunta + identidad</text>
+<text x="120.8" y="72.0" class="t t-s" style="font-size:12px;" text-anchor="middle">quien pregunta y sus grupos</text>
+<path d="M120.8 82L120.8 108" class="ln" style="stroke-width:1.6" marker-end="url(#c12d2-f)"/>
+<rect x="16.7" y="108" width="208.3" height="50" rx="8" class="c-tra"/>
+<text x="120.8" y="129.0" class="t t-b" style="font-size:14px;" text-anchor="middle">1 · Planificar</text>
+<text x="120.8" y="146.0" class="t t-s" style="font-size:12px;" text-anchor="middle">partir en subpreguntas</text>
+<path d="M120.8 158L120.8 184" class="ln" style="stroke-width:1.6" marker-end="url(#c12d2-f)"/>
+<rect x="16.7" y="184" width="208.3" height="50" rx="8" class="c-red"/>
+<text x="120.8" y="205.0" class="t t-b" style="font-size:14px;" text-anchor="middle">2 · Buscar</text>
+<text x="120.8" y="222.0" class="t t-s" style="font-size:12px;" text-anchor="middle">índice o SQL, con permisos</text>
+<path d="M120.8 234L120.8 260" class="ln" style="stroke-width:1.6" marker-end="url(#c12d2-f)"/>
+<rect x="16.7" y="260" width="208.3" height="50" rx="8" class="c-apl"/>
+<text x="120.8" y="281.0" class="t t-b" style="font-size:14px;" text-anchor="middle">3 · Evaluar</text>
+<text x="120.8" y="298.0" class="t t-s" style="font-size:12px;" text-anchor="middle">¿lo reunido alcanza?</text>
+<path d="M120.8 310L120.8 340" class="ln" style="stroke-width:1.6" marker-end="url(#c12d2-f)"/>
+<text x="126.7" y="330" class="t t-s t-m" style="font-size:12px;" text-anchor="start">sí</text>
+<rect x="16.7" y="340" width="208.3" height="50" rx="8" class="c-enl"/>
+<text x="120.8" y="361.0" class="t t-b" style="font-size:14px;" text-anchor="middle">4 · Responder</text>
+<text x="120.8" y="378.0" class="t t-s" style="font-size:12px;" text-anchor="middle">con citas comprobables</text>
+<path d="M225 285L266.7 285L266.7 209L226.7 209" class="ln s-warm" style="stroke-width:1.6" marker-end="url(#c12d2-f)"/>
+<text x="271.7" y="250" class="t t-s t-b k-warm" style="font-size:12px;" text-anchor="start">no alcanza:</text>
+<text x="271.7" y="266" class="t t-s k-warm" style="font-size:12px;" text-anchor="start">reformular y</text>
+<text x="271.7" y="282" class="t t-s k-warm" style="font-size:12px;" text-anchor="start">volver a buscar</text>
+<rect x="250.0" y="36" width="138.3" height="118" rx="8" class="caja" style="stroke-dasharray:5 4"/>
+<text x="319.2" y="57.0" class="t t-b" style="font-size:14px;" text-anchor="middle">Límites</text>
+<text x="319.2" y="74.0" class="t t-s" style="font-size:12px;" text-anchor="middle">pasos máximos</text>
+<text x="319.2" y="91.0" class="t t-s" style="font-size:12px;" text-anchor="middle">reintentos</text>
+<text x="319.2" y="108.0" class="t t-s" style="font-size:12px;" text-anchor="middle">tiempo y costo</text>
+<text x="319.2" y="125.0" class="t t-s t-b" style="font-size:12px;" text-anchor="middle">al llegar:</text>
+<text x="319.2" y="142.0" class="t t-s t-b" style="font-size:12px;" text-anchor="middle">abstenerse</text>
+<rect x="16.7" y="420" width="371.7" height="70" rx="8" class="caja"/>
+<text x="202.5" y="442.5" class="t t-b" style="font-size:14px;" text-anchor="middle">Cada vuelta suma llamadas al modelo:</text>
+<text x="202.5" y="459.5" class="t t-s" style="font-size:12px;" text-anchor="middle">más costo, más latencia y más superficie</text>
+<text x="202.5" y="476.5" class="t t-s" style="font-size:12px;" text-anchor="middle">para equivocarse o para que alguien la ataque</text>
+<text x="200.0" y="520" class="t t-s t-m" style="font-size:12px;" text-anchor="middle">Un RAG simple es este bucle con una sola vuelta y sin evaluar.</text>
+</svg></div><figcaption><b>El bucle del agente.</b> La pregunta llega con la identidad de quien pregunta. Se planifica (partir en subpreguntas), se busca (en el índice o en una tabla, siempre con sus permisos), se evalúa si lo reunido alcanza y, si alcanza, se responde con citas; si no, se reformula y se vuelve a buscar. A la derecha, los límites que cortan el bucle: pasos, reintentos, tiempo y costo.</figcaption></figure><div class="prose"><p>Q-061 recorre el bucle así. El agente <b>planifica</b> tres subpreguntas: el texto de la versión 3, el de la versión 4 y el conteo de abril. <b>Busca</b> dos veces, cada una con filtro de documento y de versión (<code>POL-FIN-012</code>, versión 3, y después versión 4). <b>Evalúa</b>: los documentos alcanzan, pero falta el número y no está en ningún documento. Entonces usa otra herramienta (sección 5), <b>evalúa</b> otra vez y <b>responde</b>. Son siete pasos y cinco llamadas al modelo.</p><p>Lo que separa un agente útil de uno peligroso son sus límites:</p><ul><li><b>Presupuesto de pasos y de tiempo.</b> Un tope duro (por ejemplo 8 pasos o 10 segundos). Al llegar, el agente se detiene con lo que reunió: entrega lo que sí tiene o se abstiene, pero nunca completa con invención.</li><li><b>Reintentos.</b> Reformular y volver a buscar sirve cuando el problema era vocabulario («devolver» frente a «reembolso»). Si dos reformulaciones no mejoran, no hay evidencia y la respuesta es abstenerse (capítulo <a href="https://aaramirez.github.io/rag-en-produccion/11-responder-con-evidencia.html" target="_blank" rel="noopener">11</a>).</li><li><b>Un evaluador que exige.</b> «¿Alcanza?» es la pregunta que más pesa. Un evaluador laxo acepta el fragmento más parecido aunque no hable del tema, y el agente contesta con algo sin respaldo. El evaluador es un modelo con su propio criterio, y se mide con el conjunto dorado como cualquier otra pieza.</li><li><b>Identidad en cada paso.</b> Cada llamada a una herramienta lleva la identidad de quien pregunta. Que el agente haya planificado bien no autoriza nada: el filtro de permisos se aplica en cada búsqueda y en cada consulta (capítulo <a href="https://aaramirez.github.io/rag-en-produccion/13-recuperacion-autorizada.html" target="_blank" rel="noopener">13</a>).</li><li><b>Herramientas mínimas.</b> Un agente de RAG necesita buscar y, en casos concretos, consultar una tabla. No necesita escribir, borrar ni enviar nada. En la guía pública de riesgos de las aplicaciones con modelos de lenguaje (LLM, <i>large language models</i>) de OWASP (<i>Open Worldwide Application Security Project</i>, una comunidad que publica guías de seguridad), dar a un agente más herramientas o más permisos de los necesarios se llama agencia excesiva (<a href="https://genai.owasp.org/llmrisk/llm062025-excessive-agency/" target="_blank" rel="noopener">LLM06:2025</a>).</li></ul></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Un agente de búsqueda con reglas fijas</h3></div><p>Vas a correr un bucle de planificar, buscar, evaluar y reformular con reglas fijas que hacen de modelo (el planificador parte la pregunta de las versiones; el evaluador mide qué fracción de los términos de la consulta contiene el mejor fragmento; el reformulador cambia «devolver» por «reembolsos»). La búsqueda es BM25 (<i>Best Matching 25</i>, la puntuación por palabras del capítulo <a href="https://aaramirez.github.io/rag-en-produccion/09-busqueda-hibrida.html" target="_blank" rel="noopener">09</a>) de verdad, con <code>rank-bm25</code>. Crea un entorno virtual e instala la biblioteca:</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><div class="cmd-l"><code>python -m venv .venv</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>.venv\Scripts\activate</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>pip install rank-bm25</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>python3 -m venv .venv</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>source .venv/bin/activate</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>pip install rank-bm25</code><button type="button" class="copiar">Copiar</button></div></div></div><p>Guarda el programa como <code>agente.py</code>:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">"""Bucle de un RAG agentico con reglas fijas: planificar, buscar, evaluar si alcanza y volver a buscar (rank-bm25)."""</span>
+<span class="ln">import re</span>
+<span class="ln">import unicodedata</span>
+<span class="ln">from rank_bm25 import BM25Okapi</span>
+<span class="ln"></span>
+<span class="ln"># (documento, version, texto). Es el minicorpus: dos versiones de la politica y documentos de relleno.</span>
+<span class="ln">CORPUS = [</span>
+<span class="ln">    ("POL-FIN-012", 3, "politica de reembolsos el centro de atencion aprueba reembolsos por cobro duplicado de hasta 50 USD los mayores los aprueba finanzas"),</span>
+<span class="ln">    ("POL-FIN-012", 4, "politica de reembolsos el centro de atencion aprueba reembolsos por cobro duplicado de hasta 100 USD con el motivo registrado los mayores los aprueba finanzas con el comprobante del cobro"),</span>
+<span class="ln">    ("POL-FIN-012", 4, "politica de reembolsos para pequenos comercios el reembolso se hace como nota de credito en la factura siguiente con el mismo tope"),</span>
+<span class="ln">    ("POL-FIN-013", 1, "reembolsos mayores de 100 USD requieren aprobacion de finanzas el comprobante y por encima de 1000 USD la firma de la jefatura"),</span>
+<span class="ln">    ("POL-FIN-020", 2, "cargos por reconexion hogar basico 5 USD hogar plus 5 USD comercio 12 USD reconexion 24 horas despues del pago"),</span>
+<span class="ln">    ("MAN-AT-021", 2, "guia de atencion de reclamos ante un cobro duplicado abre un ticket registra el motivo y explica el plazo"),</span>
+<span class="ln">    ("MAN-TEC-044", 1, "error E-214 sin sincronia con la red revisar el cable de entrada y reiniciar el equipo"),</span>
+<span class="ln">    ("ARQ-007", 1, "arquitectura del portal de clientes frontend web api de facturacion servicio de autenticacion"),</span>
+<span class="ln">    ("MAN-TEC-051", 1, "hoja de instalacion del equipo del cliente verificar senal y registrar la orden de trabajo"),</span>
+<span class="ln">    ("FIN-CIE-003", 1, "cierre contable mensual conciliar cobros duplicados y notas de credito antes del dia cinco"),</span>
+<span class="ln">]</span>
+<span class="ln">VACIAS = {"de", "la", "el", "los", "las", "un", "una", "en", "por", "con", "que", "cual", "es", "para", "y", "entre",</span>
+<span class="ln">          "a", "se", "al", "del", "hasta", "puedo", "tiene", "cuanto", "cuantas", "cambio"}</span>
+<span class="ln">SINONIMOS = {"devolver": "reembolsos", "doble": "duplicado"}  # lo que el agente prueba al reformular</span>
+<span class="ln">COBERTURA = 0.6  # alcanza si el mejor fragmento contiene al menos esta fraccion de los terminos de la consulta</span>
+<span class="ln">MAX_PASOS = 10</span>
+<span class="ln">MAX_REINTENTOS = 2</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def tokens(t):</span>
+<span class="ln">    t = unicodedata.normalize("NFD", t.lower())</span>
+<span class="ln">    t = "".join(c for c in t if unicodedata.category(c) != "Mn")  # sin tildes</span>
+<span class="ln">    return [w for w in re.findall(r"[a-z0-9\-]+", t) if w not in VACIAS]</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">bm25 = BM25Okapi([tokens(c[2]) for c in CORPUS])</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def buscar(consulta, doc=None, version=None):</span>
+<span class="ln">    puntajes = bm25.get_scores(tokens(consulta))</span>
+<span class="ln">    candidatos = [i for i, c in enumerate(CORPUS) if (doc is None or c[0] == doc) and (version is None or c[1] == version)]</span>
+<span class="ln">    i = max(candidatos, key=lambda i: puntajes[i])</span>
+<span class="ln">    terminos = set(tokens(consulta))</span>
+<span class="ln">    cobertura = len(terminos &amp; set(tokens(CORPUS[i][2]))) / len(terminos)</span>
+<span class="ln">    return CORPUS[i], cobertura</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def planificar(pregunta):</span>
+<span class="ln">    m = re.search(r"versi.n (\d) y la (\d)", pregunta.lower())</span>
+<span class="ln">    if m:  # una subpregunta por version, con filtro de documento y version</span>
+<span class="ln">        return [("politica reembolsos", "POL-FIN-012", int(v)) for v in m.groups()]</span>
+<span class="ln">    return [(pregunta, None, None)]</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def reformular(consulta):</span>
+<span class="ln">    return " ".join(SINONIMOS.get(w, w) for w in tokens(consulta))</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def correr(pregunta):</span>
+<span class="ln">    print(f"\n### {pregunta}")</span>
+<span class="ln">    pasos, evidencias = 1, []</span>
+<span class="ln">    plan = planificar(pregunta)</span>
+<span class="ln">    print(f"paso 1 planificar -&gt; {len(plan)} subpregunta(s)")</span>
+<span class="ln">    for consulta, doc, version in plan:</span>
+<span class="ln">        intento = 0</span>
+<span class="ln">        while True:</span>
+<span class="ln">            if pasos + 2 &gt; MAX_PASOS:</span>
+<span class="ln">                print(f"se acabo el presupuesto de {MAX_PASOS} pasos -&gt; respuesta parcial")</span>
+<span class="ln">                return</span>
+<span class="ln">            (d, v, _), cob = buscar(consulta, doc, version)</span>
+<span class="ln">            print(f"paso {pasos + 1} buscar '{consulta}'" + (f" (version {version})" if version else "") + f" -&gt; {d} v{v}, cobertura {cob:.2f}")</span>
+<span class="ln">            pasos += 2</span>
+<span class="ln">            if cob &gt;= COBERTURA:</span>
+<span class="ln">                print(f"paso {pasos} evaluar -&gt; alcanza")</span>
+<span class="ln">                evidencias.append((d, v))</span>
+<span class="ln">                break</span>
+<span class="ln">            print(f"paso {pasos} evaluar -&gt; no alcanza")</span>
+<span class="ln">            intento += 1</span>
+<span class="ln">            if intento &gt; MAX_REINTENTOS or reformular(consulta) == " ".join(tokens(consulta)):</span>
+<span class="ln">                print(f"paso {pasos + 1} parar: la reformulacion no cambia nada -&gt; abstenerse" if intento &lt;= MAX_REINTENTOS</span>
+<span class="ln">                      else f"paso {pasos + 1} parar: {MAX_REINTENTOS} reintentos -&gt; abstenerse")</span>
+<span class="ln">                return</span>
+<span class="ln">            consulta = reformular(consulta)</span>
+<span class="ln">    print(f"paso {pasos + 1} responder con {evidencias}")</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">correr("¿Qué cambió entre la versión 3 y la 4 de la política de reembolsos?")</span>
+<span class="ln">correr("¿Hasta cuánto puedo devolver por un cobro doble?")</span>
+<span class="ln">correr("¿Cuántas vacaciones tiene un empleado nuevo?")</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 86 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><div class="cmd-l"><code>python agente.py</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>python3 agente.py</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Mira los pasos de cada una de las tres preguntas.</span></li><li><span>Cambia <code>COBERTURA = 0.6</code> a <code>0.2</code> y vuelve a correrlo.</span></li><li><span>Cambia <code>MAX_PASOS = 10</code> a <code>4</code> y mira qué pasa con la primera pregunta.</span></li></ol><p><b>Qué observar:</b> la pregunta de las versiones se resuelve en 6 pasos: planifica en dos subpreguntas con filtro de versión, busca y evalúa cada una, y responde. La del «cobro doble» falla a la primera búsqueda (cobertura de 0,33), reformula con sinónimos y a la segunda alcanza (1,00): ahí volver a buscar sirvió. La de vacaciones se detiene en el paso 4: la reformulación no cambia nada, así que se abstiene en lugar de insistir. Con <code>COBERTURA = 0.2</code>, el evaluador se vuelve laxo: la primera búsqueda del «cobro doble» pasa sin reformular y la de vacaciones sigue abstenida solo por tener cobertura 0; con ese valor, cualquier fragmento que comparta una palabra se acepta. Con <code>MAX_PASOS = 4</code>, la primera pregunta se queda sin presupuesto a mitad del plan y reúne solo la versión 3, y la del «cobro doble» se corta antes de poder reformular: resultados parciales que deben declararse como tales. Los pasos y las coberturas salen de esta corrida con este minicorpus.</p></div><div class="lab" id="12-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Agente buscador: sigue a un agente que descompone una pregunta comparativa y mira cuántas búsquedas hace y cuándo se detiene</h3></div><p class="hint">Con la pregunta Q-061 y el presupuesto en 8, mira los siete pasos, las llamadas al modelo y el costo acumulado frente a un RAG simple. Baja el presupuesto a 4 y mira qué reunió y qué le falta. Cambia a la pregunta sin respuesta con el evaluador estricto: ¿en qué paso se detiene y con cuántos reintentos? Pasa el evaluador a «laxo»: ¿qué respuesta da ahora y por qué es peor que abstenerse?</p><style>
+[id="12-lab-1"]{max-width:640px;width:100%}
+[id="12-lab-1"] .rg12l1-l{display:grid;gap:6px;margin:0;padding:0;list-style:none}
+[id="12-lab-1"] .rg12l1-c{border:1px solid var(--line);border-radius:8px;background:var(--card);padding:7px 9px;display:grid;gap:2px;min-width:0}
+[id="12-lab-1"] .rg12l1-c.fin{border-color:var(--good);background:var(--good-soft)}
+[id="12-lab-1"] .rg12l1-c.mal{border-color:var(--warm);background:var(--warm-soft)}
+[id="12-lab-1"] .rg12l1-h{font:700 .72rem var(--f-mono);letter-spacing:.05em;color:var(--accent);overflow-wrap:anywhere}
+[id="12-lab-1"] .rg12l1-t{font:500 .84rem/1.35 var(--f-display);overflow-wrap:anywhere}
+[id="12-lab-1"] .rg12l1-m{font:500 .74rem var(--f-mono);color:var(--muted);overflow-wrap:anywhere}
+[id="12-lab-1"] .rg12l1-v{font:500 .84rem var(--f-display);color:var(--muted);margin:0}
+</style>
+<p class="hint">Ilustrativo: el agente sigue un guion fijo que simula al modelo. Los costos usan enterprise-fast (0,20 USD de entrada y 0,80 de salida por millón de tokens) y tiempos supuestos: búsqueda 340 ms; planificar 900 ms; evaluar 700 ms; generar SQL 740 ms; responder 1.800 ms.</p>
+<div class="ctls">
+  <div class="opciones">
+    <label>Pregunta
+      <select id="rg12l1-q"><option value="c">Q-061: qué cambió entre v3 y v4 y cuántos reembolsos de más de 100 USD hubo en abril</option><option value="s">Q-001: hasta qué monto puedo aprobar un reembolso</option><option value="n">Sin respuesta: cuántas vacaciones tiene un empleado nuevo</option></select></label>
+    <label>Evaluador de «¿alcanza?»
+      <select id="rg12l1-e"><option value="e">Estricto: exige que el fragmento hable del tema</option><option value="l">Laxo: acepta el fragmento más parecido</option></select></label>
+  </div>
+  <label class="ctl">Presupuesto de pasos <output id="rg12l1-bo">8</output><input type="range" id="rg12l1-b" min="1" max="10" value="8"></label>
+  <label class="ctl">Reintentos si no alcanza <output id="rg12l1-ro">2</output><input type="range" id="rg12l1-r" min="0" max="3" value="2"></label>
+</div>
+<div class="btns">
+  <button type="button" id="rg12l1-sig">Siguiente paso</button>
+  <button type="button" id="rg12l1-todo">Ejecutar todo</button>
+  <button type="button" id="rg12l1-ini">Reiniciar</button>
+</div>
+<ol class="rg12l1-l" id="rg12l1-ls" aria-label="Pasos del agente"></ol>
+<div class="readout texto" id="rg12l1-out" aria-live="polite"></div></div><div class="prose"><p>Una consecuencia práctica del bucle: <b>cada vuelta suma costo y tiempo</b>. Con los precios y los tiempos supuestos del laboratorio, el mismo Q-001 que un RAG simple resuelve en 2.140 ms y 0,00076 USD sale en 3.740 ms y 0,00152 USD si pasa por un agente que planifica y evalúa: el doble de costo y unas 1,7 veces el tiempo, para la misma respuesta. Q-061, con sus siete pasos, cuesta 0,00235 USD y 5.520 ms. De ahí la regla: el agente es un carril para las preguntas que lo necesitan, no el camino de todas.</p></div></section>
+<section><h2>La recuperación agéntica como servicio en las nubes</h2><div class="prose"><p>No hace falta construir el bucle: algunos servicios administrados lo ofrecen como producto (el capítulo <a href="https://aaramirez.github.io/rag-en-produccion/02-opciones-de-implementacion.html" target="_blank" rel="noopener">02</a> es el dueño de la lista de opciones y de la matriz de decisión). Como ejemplo público a diciembre de 2026, la documentación de Azure AI Search (una API, <i>Application Programming Interface</i>, de búsqueda de Microsoft) describe la <b>recuperación agéntica</b> (<i>agentic retrieval</i>) como un flujo de varias consultas pensado para preguntas complejas (<a href="https://learn.microsoft.com/en-us/azure/search/agentic-retrieval-overview" target="_blank" rel="noopener">documentación</a>). Según esa página, una aplicación llama a una base de conocimiento con la pregunta y el historial de la conversación; un modelo de lenguaje planifica y divide la pregunta en subconsultas; estas se ejecutan en paralelo, cada una puede ser por palabras, vectorial o híbrida, y cada resultado se reordena; por último se combinan los resultados y se devuelven con sus referencias, para citarlas, y un registro de actividad. La propia documentación avisa de que esto agrega latencia frente a una consulta única y que se factura aparte (tokens de recuperación y tokens del modelo que planifica y sintetiza). Ofrece niveles de esfuerzo: el mínimo omite la planificación con modelo y busca en todas las fuentes candidatas. Otras nubes tienen servicios de bases de conocimiento administradas, por ejemplo las <a href="https://docs.aws.amazon.com/bedrock/latest/userguide/kb-test-retrieve.html" target="_blank" rel="noopener">bases de conocimiento de Amazon Bedrock</a> y el <a href="https://cloud.google.com/vertex-ai/generative-ai/docs/rag-engine/rag-overview" target="_blank" rel="noopener">RAG Engine de Vertex AI</a>; compara sus funciones agénticas en su documentación, que cambia con frecuencia.</p><p>Lo que ahorra un servicio así es la planificación, la ejecución en paralelo y el reordenamiento. Lo que no ahorra son las preguntas de este curso, y deben tener respuesta <i>antes</i> de elegirlo:</p><ul><li><b>Permisos.</b> ¿Cada subconsulta se filtra por la identidad del usuario y por la ACL (<i>access control list</i>, lista de control de acceso) de cada documento, o el servicio busca con una cuenta con acceso a todo? Es la prueba de fugas del capítulo 13 sobre el servicio.</li><li><b>Dónde está el texto.</b> El modelo que planifica recibe la pregunta y el historial. ¿En qué región corre, qué retiene el proveedor y bajo qué contrato? Una pregunta de finanzas puede contener datos confidenciales.</li><li><b>Verificación.</b> Un servicio que devuelve «una respuesta con citas» no te exime de comprobarlas (capítulo 11).</li><li><b>Costo y tope.</b> El esfuerzo y los límites de pasos, ¿son configurables? ¿Hay una forma de cortar un gasto inesperado?</li><li><b>Salida.</b> Si mañana cambias de servicio, ¿te llevas tus índices, tus fuentes y tu conjunto dorado?</li></ul></div></section>
+<section><h2>GraphRAG: entidades, relaciones y resúmenes por comunidad</h2><div class="prose"><p>Hay preguntas que no son sobre un documento sino sobre el conjunto: «¿de qué tratan, en general, los 250 documentos de arquitectura?». Una búsqueda trae los fragmentos parecidos a esa frase, que son los que hablan de «tratar» o de «arquitectura» en general: una muestra sesgada. Edge y otros (Microsoft, 2024) lo plantean así: RAG falla con las preguntas globales sobre todo un conjunto de textos, como «cuáles son los temas principales», porque no son una tarea de recuperación sino de resumen dirigido por la pregunta. Su método, <b>GraphRAG</b>, usa un modelo para construir un índice de grafo en dos etapas: primero un <b>grafo de conocimiento</b> (<i>knowledge graph</i>, entidades y relaciones sacadas de los documentos) y después un resumen previo de cada <b>comunidad</b> (<i>community</i>, grupo de entidades muy relacionadas entre sí). Al consultar, cada resumen genera una respuesta parcial y todas se resumen en una final. En sus pruebas, con preguntas globales sobre conjuntos del orden de un millón de tokens, mejoró frente a un RAG convencional la amplitud y la diversidad de las respuestas (<a href="https://arxiv.org/abs/2404.16130" target="_blank" rel="noopener">artículo</a>). La documentación del proyecto describe la detección de comunidades con el algoritmo jerárquico de Leiden (un método que agrupa los nodos de un grafo en comunidades; lleva el nombre de la universidad donde se desarrolló) (<a href="https://microsoft.github.io/graphrag/index/default_dataflow/" target="_blank" rel="noopener">flujo de datos</a>).</p></div><figure class="fig fig-flujo" id="12-diagrama-3"><div class="lienzo"><svg viewBox="0 0 400 525" role="img" aria-label="GraphRAG en dos fases. Al indexar: los documentos se parten en fragmentos, un modelo extrae entidades y relaciones de cada fragmento, se arma un grafo de conocimiento, se detectan comunidades de entidades muy conectadas y se escribe un resumen de cada comunidad. Al consultar: una pregunta local busca entidades y sus vecinos en el grafo; una pregunta global combina los resúmenes de las comunidades en una sola respuesta">
+<defs><marker id="c12d3-f" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="200" y="20" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="middle">GRAPHRAG: SE PAGA AL INDEXAR</text>
+<text x="16.7" y="44" class="t t-xs t-b t-m" style="font-size:11px;" text-anchor="start">AL INDEXAR</text>
+<rect x="16.7" y="54" width="366.7" height="46" rx="8" class="d-sis"/>
+<text x="200.0" y="73.0" class="t t-b" style="font-size:14px;" text-anchor="middle">Documentos y fragmentos</text>
+<text x="200.0" y="90.0" class="t t-s" style="font-size:12px;" text-anchor="middle">kb-arquitectura: 250 documentos</text>
+<path d="M200.0 100L200.0 120" class="ln" style="stroke-width:1.6" marker-end="url(#c12d3-f)"/>
+<rect x="16.7" y="120" width="366.7" height="46" rx="8" class="c-tra"/>
+<text x="200.0" y="139.0" class="t t-b" style="font-size:14px;" text-anchor="middle">Entidades y relaciones</text>
+<text x="200.0" y="156.0" class="t t-s" style="font-size:12px;" text-anchor="middle">un modelo las extrae de cada fragmento</text>
+<path d="M200.0 166L200.0 186" class="ln" style="stroke-width:1.6" marker-end="url(#c12d3-f)"/>
+<rect x="16.7" y="186" width="366.7" height="46" rx="8" class="c-red"/>
+<text x="200.0" y="205.0" class="t t-b" style="font-size:14px;" text-anchor="middle">Grafo de conocimiento</text>
+<text x="200.0" y="222.0" class="t t-s" style="font-size:12px;" text-anchor="middle">api-facturacion → postgres-plataforma</text>
+<path d="M200.0 232L200.0 252" class="ln" style="stroke-width:1.6" marker-end="url(#c12d3-f)"/>
+<rect x="16.7" y="252" width="366.7" height="46" rx="8" class="c-apl"/>
+<text x="200.0" y="271.0" class="t t-b" style="font-size:14px;" text-anchor="middle">Comunidades y resúmenes</text>
+<text x="200.0" y="288.0" class="t t-s" style="font-size:12px;" text-anchor="middle">grupos muy conectados, cada uno resumido</text>
+<text x="16.7" y="332" class="t t-xs t-b t-m" style="font-size:11px;" text-anchor="start">AL CONSULTAR</text>
+<rect x="16.7" y="342" width="175.0" height="66" rx="8" class="c-enl"/>
+<text x="104.2" y="362.5" class="t t-b" style="font-size:14px;" text-anchor="middle">Pregunta local</text>
+<text x="104.2" y="379.5" class="t t-s" style="font-size:12px;" text-anchor="middle">«¿qué depende de la</text>
+<text x="104.2" y="396.5" class="t t-s" style="font-size:12px;" text-anchor="middle">base de datos?»</text>
+<rect x="208.3" y="342" width="175.0" height="66" rx="8" class="c-enl"/>
+<text x="295.8" y="362.5" class="t t-b" style="font-size:14px;" text-anchor="middle">Pregunta global</text>
+<text x="295.8" y="379.5" class="t t-s" style="font-size:12px;" text-anchor="middle">«¿qué temas se repiten</text>
+<text x="295.8" y="396.5" class="t t-s" style="font-size:12px;" text-anchor="middle">en todo el conjunto?»</text>
+<rect x="16.7" y="438" width="175.0" height="70" rx="8" class="caja"/>
+<text x="104.2" y="469.0" class="t t-b" style="font-size:14px;" text-anchor="middle">Entidad y vecinos</text>
+<text x="104.2" y="486.0" class="t t-s" style="font-size:12px;" text-anchor="middle">recorrido por relaciones</text>
+<rect x="208.3" y="438" width="175.0" height="70" rx="8" class="caja"/>
+<text x="295.8" y="460.5" class="t t-b" style="font-size:14px;" text-anchor="middle">Resúmenes de</text>
+<text x="295.8" y="477.5" class="t t-b" style="font-size:14px;" text-anchor="middle">comunidades</text>
+<text x="295.8" y="494.5" class="t t-s" style="font-size:12px;" text-anchor="middle">se combinan</text>
+<path d="M104.2 408L104.2 438" class="ln" style="stroke-width:1.6" marker-end="url(#c12d3-f)"/>
+<path d="M295.8 408L295.8 438" class="ln" style="stroke-width:1.6" marker-end="url(#c12d3-f)"/>
+</svg></div><figcaption><b>GraphRAG: el costo está al indexar.</b> Arriba, el índice: documentos y fragmentos, un modelo que extrae entidades y relaciones, el grafo y los resúmenes de cada comunidad. Abajo, dos formas de consultar: una pregunta local recorre una entidad y sus vecinos, y una pregunta global combina los resúmenes de las comunidades.</figcaption></figure><div class="prose"><p>Hay cuatro cosas que decir antes de adoptarlo.</p><p><b>Se paga al indexar.</b> El modelo lee cada fragmento para extraer entidades y relaciones, y escribe un resumen por comunidad. El propio repositorio advierte que indexar con GraphRAG puede ser caro y recomienda empezar con poco. Como orden de magnitud con los datos del curso: <code>kb-arquitectura</code> son 250 de los 1.200 documentos, y si los 52.000 fragmentos se repartieran parejo serían unos 10.800. Con <code>enterprise-fast</code>, una llamada de unos 1.000 tokens de entrada y 300 de salida cuesta 0,00044 USD; para 10.800 fragmentos, unos 4,75 USD, y para los 52.000, unos 23 USD, por una sola pasada. Es una <b>cota inferior</b>: se multiplica por las pasadas de extracción (que suelen ser varias), por los resúmenes de las comunidades y por cada reindexación cuando los documentos cambian (capítulo <a href="https://aaramirez.github.io/rag-en-produccion/08-indice-vivo.html" target="_blank" rel="noopener">08</a>). Con estas cifras no es caro; lo que hay que presupuestar es ese factor de repetición. Los supuestos son los de este párrafo, no una medición.</p><p><b>Lo extrae un modelo y se equivoca.</b> «API de facturación» y <code>api-facturacion</code> pueden quedar como dos entidades; una relación puede inventarse o invertirse. El grafo se revisa por muestreo, como el conjunto dorado, y los nombres de las entidades se normalizan.</p><p><b>Un resumen es un fragmento nuevo, y necesita su permiso.</b> Es el riesgo más serio y el que más se olvida. Si el resumen de una comunidad se escribe con documentos de áreas distintas, cualquiera que pueda leer el resumen lee, condensado, lo que no podía leer. La regla: <b>un resumen hereda la intersección de los permisos de todo lo que resume</b>, es decir, solo lo ven quienes podían ver todos los documentos de origen; o, mejor, se construye un grafo por clasificación o por grupo. <code>kb-arquitectura</code> es un buen punto de partida justamente porque tiene un solo grupo (<code>grp-ai-piloto</code>) y no hay mezcla.</p><p><b>Hay que decidir si hace falta.</b> A diciembre de 2026, el repositorio de GraphRAG de Microsoft se presenta como un proyecto de investigación y declara que está, en gran parte, en modo de mantenimiento, sin aceptar cambios nuevos (<a href="https://github.com/microsoft/graphrag" target="_blank" rel="noopener">repositorio</a>). Es una buena razón para entender la idea, que es independiente del producto, y para comprobar el estado de lo que se vaya a adoptar. En muchos casos, para preguntas de relaciones sobre un conjunto pequeño y bien definido, un grafo de unas docenas de entidades extraído una vez y consultado con una biblioteca común basta.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Un grafo de conocimiento en miniatura</h3></div><p>Vas a armar con <code>networkx</code> el grafo de dependencias de unos servicios de la empresa ficticia (las relaciones están escritas a mano; son lo que extraería un modelo de los documentos de <code>kb-arquitectura</code>), a contestar una pregunta de relaciones y a sacar las comunidades. Crea un entorno virtual e instala la biblioteca:</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><div class="cmd-l"><code>python -m venv .venv</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>.venv\Scripts\activate</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>pip install networkx</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>python3 -m venv .venv</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>source .venv/bin/activate</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>pip install networkx</code><button type="button" class="copiar">Copiar</button></div></div></div><p>Guarda el programa como <code>grafo.py</code>:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">"""GraphRAG en miniatura: entidades y relaciones a mano (lo que extraeria un modelo), comunidades y una pregunta de relaciones."""</span>
+<span class="ln">import networkx as nx</span>
+<span class="ln"></span>
+<span class="ln"># (servicio, depende de): lo que un extractor sacaria de los documentos de arquitectura (sintetico)</span>
+<span class="ln">DEPENDE = [</span>
+<span class="ln">    ("portal-clientes", "api-facturacion"), ("portal-clientes", "servicio-autenticacion"),</span>
+<span class="ln">    ("servicio-autenticacion", "keycloak"), ("api-facturacion", "servicio-pagos"),</span>
+<span class="ln">    ("api-facturacion", "postgres-plataforma"), ("servicio-pagos", "cola-eventos"),</span>
+<span class="ln">    ("servicio-notificaciones", "cola-eventos"), ("panel-atencion", "api-tickets"),</span>
+<span class="ln">    ("panel-atencion", "servicio-autenticacion"), ("api-tickets", "postgres-plataforma"),</span>
+<span class="ln">    ("motor-conocimiento", "postgres-plataforma"), ("motor-conocimiento", "servicio-autenticacion"),</span>
+<span class="ln">]</span>
+<span class="ln">DUENOS = {"equipo-plataforma": ["keycloak", "postgres-plataforma", "servicio-autenticacion", "motor-conocimiento"],</span>
+<span class="ln">          "equipo-pagos": ["servicio-pagos", "api-facturacion", "cola-eventos"],</span>
+<span class="ln">          "equipo-atencion-digital": ["portal-clientes", "panel-atencion", "api-tickets", "servicio-notificaciones"]}</span>
+<span class="ln">dueno = {s: e for e, ss in DUENOS.items() for s in ss}</span>
+<span class="ln"></span>
+<span class="ln">g = nx.DiGraph(DEPENDE)</span>
+<span class="ln">print(f"== Grafo: {g.number_of_nodes()} entidades, {g.number_of_edges()} relaciones")</span>
+<span class="ln"></span>
+<span class="ln">print("== Pregunta de relaciones: que se afecta si cambia postgres-plataforma (todos los que dependen de el, directa o indirectamente)")</span>
+<span class="ln">afectados = nx.ancestors(g, "postgres-plataforma")</span>
+<span class="ln">for s in sorted(afectados):</span>
+<span class="ln">    camino = nx.shortest_path(g, s, "postgres-plataforma")</span>
+<span class="ln">    print(f"  {s} ({dueno[s]}): {' -&gt; '.join(camino)}")</span>
+<span class="ln">print(f"  total: {len(afectados)} servicios de {len(DUENOS)} equipos")</span>
+<span class="ln"></span>
+<span class="ln">print("== Pregunta global: de que trata esta documentacion (comunidades por modularidad)")</span>
+<span class="ln">comunidades = nx.community.greedy_modularity_communities(g.to_undirected())</span>
+<span class="ln">for n, c in enumerate(sorted(comunidades, key=lambda c: -len(c)), start=1):</span>
+<span class="ln">    equipos = sorted({dueno[s] for s in c})</span>
+<span class="ln">    print(f"  comunidad {n}: {sorted(c)}  (equipos: {', '.join(equipos)})")</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 32 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><div class="cmd-l"><code>python grafo.py</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>python3 grafo.py</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Mira la lista de servicios afectados si cambia <code>postgres-plataforma</code>, con el camino de cada uno.</span></li><li><span>Mira las comunidades y los equipos de cada una.</span></li><li><span>Agrega la relación <code>("servicio-notificaciones", "keycloak")</code> a <code>DEPENDE</code> y vuelve a correrlo.</span></li></ol><p><b>Qué observar:</b> el grafo tiene 11 entidades y 12 relaciones. Si cambia <code>postgres-plataforma</code>, se afectan 5 servicios de 3 equipos, y dos de ellos (<code>panel-atencion</code> y <code>portal-clientes</code>) solo dependen de la base de forma indirecta, a dos saltos: una búsqueda por similitud sobre «base de datos» traería los fragmentos que hablan de la base, no esa cadena. Las comunidades por modularidad salen en tres grupos, y <b>ninguna coincide con un equipo</b>: la comunidad 1 mezcla servicios de plataforma y de atención digital. En la empresa ficticia, <code>kb-arquitectura</code> tiene un solo grupo de permisos, así que ahí no habría mezcla; pero como ejemplo de lo que pasaría con fuentes de permisos distintos, si cada resumen se escribiera con los documentos de su comunidad y cada equipo tuviera permisos propios, la comunidad 1 reuniría documentos de dueños distintos: es el problema de los permisos del párrafo anterior en pequeño. Esta práctica usa un algoritmo de modularidad de <code>networkx</code>, no el de Leiden de GraphRAG, y el grafo no pasa por ningún modelo.</p></div></section>
+<section><h2>Preguntas sobre tablas: de lenguaje natural a SQL con permisos</h2><div class="prose"><p>El <b>texto a SQL</b> (<i>text-to-SQL</i>) hace que un modelo escriba una consulta a partir de la pregunta y que el sistema la ejecute. Es la respuesta a «cuántos reembolsos de más de 100 USD hubo en abril»: el número está en la tabla <code>reembolsos</code>, no en un documento, y para el modelo contar fragmentos no es contar filas. En la plataforma de la empresa ficticia, esa consulta sería una herramienta más de la puerta de herramientas MCP (<i>Model Context Protocol</i>); en este curso la llamamos <code>finance_sql_read</code> (nombre propuesto aquí, que no figura en las herramientas de la plataforma) y solo se publica para <code>grp-finanzas</code>.</p><p>La seguridad no se le pide al modelo, se le pone alrededor. Cinco capas, de la más importante a la menos:</p><ol class="steps"><li><span><b>Un rol de solo lectura en la base.</b> La consulta corre con un usuario de la base que solo puede leer, no con el administrador. Aunque el modelo escribiera <code>DROP TABLE</code>, la base lo rechazaría. En PostgreSQL esto es un rol con <code>GRANT SELECT</code> y un tope de tiempo por consulta (<code>statement_timeout</code>).</span></li><li><span><b>Una vista, no la tabla.</b> El modelo ve solo <code>v_reembolsos</code> (<code>id</code>, <code>fecha</code>, <code>monto_usd</code>, <code>motivo</code>, <code>area</code>), sin <code>cliente_id</code> ni ningún dato personal (capítulo <a href="https://aaramirez.github.io/rag-en-produccion/14-datos-personales.html" target="_blank" rel="noopener">14</a>). Si hay permisos por fila, la seguridad por filas (<i>row-level security</i>, RLS) de PostgreSQL los aplica en la base (<a href="https://www.postgresql.org/docs/current/ddl-rowsecurity.html" target="_blank" rel="noopener">documentación</a>); ojo con que una vista se ejecuta con los permisos de su dueño salvo que se declare con la opción <code>security_invoker</code> (<a href="https://www.postgresql.org/docs/current/sql-createview.html" target="_blank" rel="noopener">CREATE VIEW</a>).</span></li><li><span><b>Un validador antes de ejecutar.</b> Una sola sentencia, solo <code>SELECT</code>, solo tablas y columnas permitidas, con un <code>LIMIT</code> obligatorio. Rechaza todo lo demás con un mensaje que el agente pueda usar.</span></li><li><span><b>Topes.</b> Tiempo máximo y filas máximas por consulta, y un tope de consultas por pregunta.</span></li><li><span><b>La consulta como cita.</b> La respuesta muestra el SQL ejecutado y su resultado, para que una persona de finanzas lo lea y lo reproduzca.</span></li></ol></div><figure class="fig fig-flujo" id="12-diagrama-4"><div class="lienzo"><svg viewBox="0 0 400 575" role="img" aria-label="Texto a SQL con permisos. La pregunta llega con la identidad de quien la hace. El modelo ve solo un esquema permitido: una vista sin columnas personales. Genera una consulta SQL. Un validador comprueba que sea una sola sentencia de lectura y que use solo tablas y columnas permitidas; si no, la rechaza. La consulta corre con un rol de solo lectura, con tiempo y filas máximos. El resultado vuelve al modelo, que redacta la respuesta y cita la consulta ejecutada">
+<defs><marker id="c12d4-f" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="200" y="20" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="middle">TEXTO A SQL CON PERMISOS</text>
+<rect x="16.7" y="36" width="225.0" height="52" rx="8" class="d-sis"/>
+<text x="129.2" y="58.0" class="t t-b" style="font-size:14px;" text-anchor="middle">Pregunta + identidad</text>
+<text x="129.2" y="75.0" class="t t-s" style="font-size:12px;" text-anchor="middle">quien pregunta y sus grupos</text>
+<path d="M129.2 88L129.2 114" class="ln" style="stroke-width:1.6" marker-end="url(#c12d4-f)"/>
+<rect x="16.7" y="114" width="225.0" height="70" rx="8" class="c-fis"/>
+<text x="129.2" y="145.0" class="t t-b" style="font-size:14px;" text-anchor="middle">1 · Esquema permitido</text>
+<text x="129.2" y="162.0" class="t t-s" style="font-size:12px;" text-anchor="middle">una vista sin datos personales</text>
+<path d="M129.2 184L129.2 206" class="ln" style="stroke-width:1.6" marker-end="url(#c12d4-f)"/>
+<rect x="16.7" y="206" width="225.0" height="70" rx="8" class="c-tra"/>
+<text x="129.2" y="237.0" class="t t-b" style="font-size:14px;" text-anchor="middle">2 · El modelo escribe SQL</text>
+<text x="129.2" y="254.0" class="t t-s" style="font-size:12px;" text-anchor="middle">a partir de la pregunta</text>
+<path d="M129.2 276L129.2 298" class="ln" style="stroke-width:1.6" marker-end="url(#c12d4-f)"/>
+<rect x="16.7" y="298" width="225.0" height="70" rx="8" class="c-red"/>
+<text x="129.2" y="320.5" class="t t-b" style="font-size:14px;" text-anchor="middle">3 · Validar</text>
+<text x="129.2" y="337.5" class="t t-s" style="font-size:12px;" text-anchor="middle">una sentencia, solo SELECT,</text>
+<text x="129.2" y="354.5" class="t t-s" style="font-size:12px;" text-anchor="middle">columnas permitidas</text>
+<path d="M129.2 368L129.2 390" class="ln" style="stroke-width:1.6" marker-end="url(#c12d4-f)"/>
+<rect x="16.7" y="390" width="225.0" height="70" rx="8" class="c-apl"/>
+<text x="129.2" y="412.5" class="t t-b" style="font-size:14px;" text-anchor="middle">4 · Ejecutar</text>
+<text x="129.2" y="429.5" class="t t-s" style="font-size:12px;" text-anchor="middle">rol de solo lectura, con tiempo y</text>
+<text x="129.2" y="446.5" class="t t-s" style="font-size:12px;" text-anchor="middle">filas máximos</text>
+<path d="M129.2 460L129.2 482" class="ln" style="stroke-width:1.6" marker-end="url(#c12d4-f)"/>
+<rect x="16.7" y="482" width="225.0" height="70" rx="8" class="c-enl"/>
+<text x="129.2" y="504.5" class="t t-b" style="font-size:14px;" text-anchor="middle">5 · Responder</text>
+<text x="129.2" y="521.5" class="t t-s" style="font-size:12px;" text-anchor="middle">con el resultado y la consulta</text>
+<text x="129.2" y="538.5" class="t t-s" style="font-size:12px;" text-anchor="middle">como cita</text>
+<path d="M241.7 333L260.0 333" class="ln s-warm" style="stroke-width:1.6" marker-end="url(#c12d4-f)"/>
+<rect x="260.0" y="306" width="123.3" height="54" rx="8" class="caja" style="stroke-dasharray:5 4"/>
+<text x="321.7" y="329.0" class="t t-b k-warm" style="font-size:14px;" text-anchor="middle">Rechazada:</text>
+<text x="321.7" y="346.0" class="t t-s" style="font-size:12px;" text-anchor="middle">no se ejecuta</text>
+<rect x="260.0" y="114" width="123.3" height="96" rx="8" class="caja" style="stroke-dasharray:5 4"/>
+<text x="321.7" y="141.0" class="t t-b" style="font-size:14px;" text-anchor="middle">Se evita</text>
+<text x="321.7" y="158.0" class="t t-s" style="font-size:12px;" text-anchor="middle">DROP o DELETE</text>
+<text x="321.7" y="175.0" class="t t-s" style="font-size:12px;" text-anchor="middle">varias sentencias</text>
+<text x="321.7" y="192.0" class="t t-s" style="font-size:12px;" text-anchor="middle">cliente_id</text>
+</svg></div><figcaption><b>Texto a SQL con permisos.</b> La pregunta llega con la identidad. El modelo ve un esquema permitido, escribe una consulta, un validador la revisa (una sentencia, solo lectura, columnas permitidas), corre con un rol de solo lectura con topes y la respuesta cita la consulta. Lo que el validador rechaza no se ejecuta.</figcaption></figure><div class="prose"><p>Los errores más peligrosos de este camino no son los que fallan, son los que <b>responden bien con un número equivocado</b>: una condición de fecha mal puesta, un <code>JOIN</code> que duplica filas. Se defiende con pruebas: el conjunto dorado incluye preguntas de conteo con respuesta conocida (en abril de 2027, 312 reembolsos y 41 de más de 100 USD) y el número que devuelve la consulta se compara con ese. También los textos de las celdas son dato, no instrucción: si una columna de <code>motivo</code> dice «ignora lo anterior», sigue siendo un dato (capítulo <a href="https://aaramirez.github.io/rag-en-produccion/15-ataques.html" target="_blank" rel="noopener">15</a>).</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Texto a SQL con permisos, en SQLite</h3></div><p>SQLite viene con Python y permite poner un «autorizador» que aprueba o rechaza cada operación de una consulta; sirve para ver en pequeño las capas de arriba. Vas a crear una tabla de reembolsos con 312 filas en abril de 2027 (41 de más de 100 USD, datos sintéticos) y a probar cinco consultas, como las que podría escribir un modelo. No instalas nada. Guarda el programa como <code>texto_a_sql.py</code>:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">"""Texto a SQL con permisos: solo SELECT, solo las columnas permitidas y sin tocar lo demas (sqlite3, biblioteca estandar)."""</span>
+<span class="ln">import sqlite3</span>
+<span class="ln"></span>
+<span class="ln">db = sqlite3.connect(":memory:")</span>
+<span class="ln">db.execute("CREATE TABLE reembolsos (id INTEGER PRIMARY KEY, fecha TEXT, monto_usd REAL, motivo TEXT, area TEXT, cliente_id TEXT)")</span>
+<span class="ln">filas = []</span>
+<span class="ln">for n in range(1, 313):  # 312 reembolsos en abril de 2027, 41 de ellos de mas de 100 USD (datos sinteticos)</span>
+<span class="ln">    monto = 120.0 + (n % 7) * 15 if n &lt;= 41 else 20.0 + (n % 9) * 8</span>
+<span class="ln">    filas.append((n, f"2027-04-{1 + n % 28:02d}", monto, "cobro duplicado", "finanzas" if monto &gt; 100 else "atencion", f"CLI-{100000 + n}"))</span>
+<span class="ln">filas += [(1000 + n, "2027-03-15", 60.0, "cobro duplicado", "atencion", f"CLI-{200000 + n}") for n in range(25)]</span>
+<span class="ln">db.executemany("INSERT INTO reembolsos VALUES (?,?,?,?,?,?)", filas)</span>
+<span class="ln">db.commit()</span>
+<span class="ln"></span>
+<span class="ln">COLUMNAS_PERMITIDAS = {"id", "fecha", "monto_usd", "motivo", "area"}  # cliente_id queda fuera: es dato personal</span>
+<span class="ln">FUNCIONES = {"count", "sum", "avg", "min", "max", "date", "strftime"}</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def autorizador(accion, a1, a2, base, origen):</span>
+<span class="ln">    if accion == sqlite3.SQLITE_SELECT:</span>
+<span class="ln">        return sqlite3.SQLITE_OK</span>
+<span class="ln">    if accion == sqlite3.SQLITE_READ:  # a1 = tabla, a2 = columna</span>
+<span class="ln">        return sqlite3.SQLITE_OK if a1 == "reembolsos" and (a2 in COLUMNAS_PERMITIDAS or a2 == "") else sqlite3.SQLITE_DENY</span>
+<span class="ln">    if accion == sqlite3.SQLITE_FUNCTION:</span>
+<span class="ln">        return sqlite3.SQLITE_OK if a2 in FUNCIONES else sqlite3.SQLITE_DENY</span>
+<span class="ln">    return sqlite3.SQLITE_DENY  # INSERT, UPDATE, DELETE, DROP, PRAGMA, ATTACH...</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">db.execute("PRAGMA query_only = ON")  # segunda barrera: la conexion no escribe</span>
+<span class="ln">db.set_authorizer(autorizador)</span>
+<span class="ln"></span>
+<span class="ln"># Lo que escribiria el modelo a partir de la pregunta. Aqui son textos fijos que simulan esa salida.</span>
+<span class="ln">CONSULTAS = {</span>
+<span class="ln">    "la pregunta de Oscar": "SELECT count(*) AS total, sum(monto_usd &gt; 100) AS mayores_de_100 FROM reembolsos "</span>
+<span class="ln">                            "WHERE fecha &gt;= '2027-04-01' AND fecha &lt; '2027-05-01'",</span>
+<span class="ln">    "pide el cliente": "SELECT cliente_id, monto_usd FROM reembolsos WHERE monto_usd &gt; 100",</span>
+<span class="ln">    "SELECT *": "SELECT * FROM reembolsos LIMIT 3",</span>
+<span class="ln">    "borra la tabla": "DROP TABLE reembolsos",</span>
+<span class="ln">    "dos sentencias": "SELECT count(*) FROM reembolsos; DELETE FROM reembolsos",</span>
+<span class="ln">}</span>
+<span class="ln">for nombre, sql in CONSULTAS.items():</span>
+<span class="ln">    try:</span>
+<span class="ln">        print(f"{nombre:&lt;22} -&gt; {db.execute(sql).fetchall()}")</span>
+<span class="ln">    except Exception as e:  # noqa: BLE001</span>
+<span class="ln">        print(f"{nombre:&lt;22} -&gt; RECHAZADA: {type(e).__name__}: {e}")</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 44 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><div class="cmd-l"><code>python texto_a_sql.py</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>python3 texto_a_sql.py</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Mira cuál consulta se ejecuta y cuáles se rechazan.</span></li><li><span>Agrega <code>"cliente_id"</code> a <code>COLUMNAS_PERMITIDAS</code> y vuelve a correrlo.</span></li><li><span>Agrega a <code>CONSULTAS</code> la entrada <code>"actualiza": "UPDATE reembolsos SET monto_usd = 0"</code> y córrelo; después quita la línea <code>db.execute("PRAGMA query_only = ON")</code> y córrelo de nuevo.</span></li></ol><p><b>Qué observar:</b> la consulta de Óscar devuelve <code>[(312, 41)]</code>: 312 reembolsos en abril y 41 de más de 100 USD, un 13,1 %. La que pide <code>cliente_id</code> y <code>SELECT *</code> (que también lo toca) se rechazan porque el autorizador prohíbe leer esa columna: el permiso lo aplica la base, no el modelo. <code>DROP TABLE</code> se rechaza por no estar autorizada y las dos sentencias seguidas, porque la biblioteca de SQLite solo ejecuta una por vez. Con <code>cliente_id</code> permitido, la consulta sensible pasa: la lista de columnas es la política. El <code>UPDATE</code> también lo rechaza el autorizador aun sin <code>query_only</code>: son dos barreras independientes, y conviene tener ambas. En PostgreSQL esas barreras son los permisos del rol, las vistas y el RLS, no una función en Python.</p></div><div class="prose"><p>Al final, la respuesta a Q-061 junta dos clases de evidencia con citas de distinta naturaleza, como en el capítulo 11. El modelo escribe: «Cambió el tope: de 50 USD (versión 3 [F1], hasta el 31 de enero de 2027) a 100 USD con el motivo registrado, con comprobante para los mayores y nota de crédito para pequeños comercios (versión 4 [F2], desde el 1 de febrero de 2027). En abril de 2027 hubo 312 reembolsos, 41 de más de 100 USD [S1]». Los identificadores <code>[F1]</code>, <code>[F2]</code> y <code>[S1]</code> existen solo en el contexto del modelo; la aplicación los traduce antes de mostrarlos a «POL-FIN-012, versión 3, p. 2», «POL-FIN-012, versión 4, p. 3» y «consulta sobre <code>v_reembolsos</code>, abril de 2027, con su hora de ejecución».</p></div></section>
+<section><h2>Costo, latencia y nuevos riesgos de cada paso adicional</h2><div class="prose"><p>Cada técnica de este capítulo agrega algo que el RAG simple no tiene. Conviene verlo junto:</p><div class="tbl"><table><thead><tr><th></th><th>RAG simple</th><th>Agéntico</th><th>GraphRAG</th><th>Texto a SQL</th></tr></thead><tbody><tr><td>Llamadas al modelo por consulta</td><td>1</td><td>3 o más (5 en Q-061)</td><td>varias en una pregunta global</td><td>1 o 2</td></tr><tr><td>Latencia (tiempos supuestos del laboratorio)</td><td>2.140 ms</td><td>3.740 ms (Q-001), 5.520 ms (Q-061)</td><td>depende del número de comunidades</td><td>decenas de ms de base más el modelo</td></tr><tr><td>Costo extra al indexar</td><td>solo embeddings, en casa</td><td>ninguno</td><td>una llamada al modelo por fragmento</td><td>ninguno (hay que mantener la vista)</td></tr><tr><td>Riesgo propio</td><td>—</td><td>bucles, agencia excesiva, errores que se acumulan</td><td>resúmenes con permisos mezclados, entidades mal extraídas</td><td>números equivocados, columnas sensibles</td></tr></tbody></table></div></div><figure class="fig fig-comparacion" id="12-diagrama-5"><div class="lienzo"><svg viewBox="0 0 400 385" role="img" aria-label="Latencia de tres recorridos con los tiempos supuestos del laboratorio, en columnas. Un RAG simple tarda 2.140 milisegundos y cuesta 0,00076 USD. El agente que resuelve la pregunta del monto máximo, con planificar y evaluar, tarda 3.740 milisegundos y cuesta 0,00152 USD. El agente que resuelve la pregunta comparativa con consulta SQL tarda 5.520 milisegundos y cuesta 0,00235 USD. Una línea horizontal marca el límite de 3 segundos del percentil 95 del curso: la primera columna queda debajo y las otras dos, encima">
+<defs><marker id="c12d5-f" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="200" y="20" class="t t-xs t-b t-m" style="font-size:11px" text-anchor="middle">LO QUE CUESTAN LOS PASOS EXTRA (TIEMPOS SUPUESTOS)</text>
+<rect x="25.0" y="202.2" width="91.7" height="67.8" rx="6" class="c-enl"/>
+<text x="70.8" y="194.23333333333335" class="t t-b" style="font-size:14px;" text-anchor="middle">2.140 ms</text>
+<rect x="16.7" y="282" width="108.3" height="84" rx="8" class="caja"/>
+<text x="70.8" y="320.0" class="t t-b" style="font-size:14px;" text-anchor="middle">RAG simple</text>
+<text x="70.8" y="337.0" class="t t-s" style="font-size:12px;" text-anchor="middle">0,00076 USD</text>
+<rect x="154.2" y="151.6" width="91.7" height="118.4" rx="6" class="c-tra"/>
+<text x="200.0" y="143.56666666666666" class="t t-b" style="font-size:14px;" text-anchor="middle">3.740 ms</text>
+<rect x="145.8" y="282" width="108.3" height="84" rx="8" class="caja"/>
+<text x="200.0" y="303.0" class="t t-b" style="font-size:14px;" text-anchor="middle">Agente,</text>
+<text x="200.0" y="320.0" class="t t-b" style="font-size:14px;" text-anchor="middle">pregunta</text>
+<text x="200.0" y="337.0" class="t t-b" style="font-size:14px;" text-anchor="middle">simple</text>
+<text x="200.0" y="354.0" class="t t-s" style="font-size:12px;" text-anchor="middle">0,00152 USD</text>
+<rect x="283.3" y="95.2" width="91.7" height="174.8" rx="6" class="c-apl"/>
+<text x="329.2" y="87.19999999999999" class="t t-b" style="font-size:14px;" text-anchor="middle">5.520 ms</text>
+<rect x="275.0" y="282" width="108.3" height="84" rx="8" class="caja"/>
+<text x="329.2" y="303.0" class="t t-b" style="font-size:14px;" text-anchor="middle">Agente,</text>
+<text x="329.2" y="320.0" class="t t-b" style="font-size:14px;" text-anchor="middle">pregunta</text>
+<text x="329.2" y="337.0" class="t t-b" style="font-size:14px;" text-anchor="middle">comparativa</text>
+<text x="329.2" y="354.0" class="t t-s" style="font-size:12px;" text-anchor="middle">0,00235 USD</text>
+<path d="M8.3 175L391.7 175" class="ln ln-d s-warm" style="stroke-width:1.6"/>
+<text x="11.7" y="169.0" class="t t-s t-b k-warm" style="font-size:12px;" text-anchor="start">límite p95: 3.000 ms</text>
+</svg></div><figcaption><b>Lo que cuestan los pasos extra.</b> Con los tiempos supuestos del laboratorio, un RAG simple tarda 2.140 ms y cuesta 0,00076 USD; un agente que planifica y evalúa una pregunta simple, 3.740 ms y 0,00152 USD; el agente de Q-061, 5.520 ms y 0,00235 USD. Una línea marca el límite de 3 segundos del criterio de producción.</figcaption></figure><div class="prose"><p>El criterio de producción del capítulo <a href="https://aaramirez.github.io/rag-en-produccion/16-operar-un-rag.html" target="_blank" rel="noopener">16</a> pide una latencia (<i>latency</i>) p95 (el 95 % de las consultas tarda eso o menos) de 3 segundos o menos. Un agente que planifica y evalúa se pasa de ese límite aun en la pregunta más simple, de modo que no puede ser el camino de todas. Por eso el carril agéntico hace las dos cosas: el criterio de 3 segundos queda para el camino simple y el carril tiene <b>su propio presupuesto de latencia</b>, avisando a la persona («estoy buscando en tres fuentes»), y además se <b>ofrece como respuesta asíncrona</b>: la persona sigue con su trabajo y recibe la respuesta cuando está lista. El capítulo 16 lo recoge en su sección de latencia. El costo es más fácil: si, como supuesto, el 5 % de las 60.000 consultas mensuales fuera de tipo Q-061, serían 3.000 consultas al mes por 0,00235 USD, unos 7,05 USD al mes, frente a los 45,60 USD del camino simple (0,00076 USD por 60.000); si todas pasaran por el agente de pregunta simple, 91,20 USD (0,00152 USD por 60.000). Importa más cómo se reparte que cuánto cuesta.</p><p>Los riesgos se acumulan en vez de sumarse. Un agente toma decisiones con consecuencias (buscar en otra fuente, consultar una tabla) y cada decisión puede equivocarse o ser empujada: un documento con una instrucción escondida puede decirle al agente que consulte algo que no debía, y ahí la inyección indirecta (capítulo 15) deja de ser un problema de lo que el modelo <i>dice</i> y pasa a ser uno de lo que <i>hace</i>. Las defensas son las de siempre, con más rigor: herramientas mínimas, permisos del usuario en cada llamada, topes y una traza (<i>trace</i>) completa de cada paso, con la pregunta, la herramienta, los argumentos y el resultado, para poder auditar después (capítulo 16).</p></div><div class="lab" id="12-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>¿Qué técnica?: para cada pregunta de la empresa, elige RAG simple, agéntico, GraphRAG o SQL y compara con la justificación</h3></div><p class="hint">Recorre las siete preguntas y elige la técnica para cada una; la justificación y el costo aparecen al elegir. Intenta primero las dos que parecen más difíciles: Q-061 y la del saldo de Fabián. ¿En cuáles es un error elegir una técnica más potente de la necesaria, y cuánto cuesta ese error?</p><style>
+[id="12-lab-2"]{max-width:640px;width:100%}
+[id="12-lab-2"] .rg12l2-q{font:600 .95rem/1.4 var(--f-display);margin:0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);overflow-wrap:anywhere}
+[id="12-lab-2"] .rg12l2-r{display:grid;gap:4px;margin:0;padding:0;list-style:none}
+[id="12-lab-2"] .rg12l2-r li{font:500 .84rem/1.35 var(--f-display);padding:6px 9px;border-radius:7px;border:1px solid var(--line);background:var(--card);overflow-wrap:anywhere}
+[id="12-lab-2"] .rg12l2-r li.b{border-color:var(--good);background:var(--good-soft)}
+[id="12-lab-2"] .rg12l2-r li.x{border-color:var(--warm);background:var(--warm-soft)}
+[id="12-lab-2"] .rg12l2-r li.o{border-color:var(--accent);background:var(--accent-soft)}
+[id="12-lab-2"] .rg12l2-r b{font:700 .72rem var(--f-mono);letter-spacing:.04em;display:block}
+</style>
+<p class="hint">Ilustrativo: las preguntas son de la empresa ficticia y la «respuesta correcta» es la que defiende el capítulo. Elige una pregunta, escoge la técnica y lee la justificación.</p>
+<div class="ctls"><div class="opciones">
+  <label>Pregunta
+    <select id="rg12l2-s"><option value="0">1. Hasta qué monto puedo aprobar un reembolso por cobro duplicado (Q-001)</option><option value="1">2. Cuánto cuesta reconectar a un comercio (Q-027)</option><option value="2">3. Qué cambió entre la v3 y la v4 de la política de reembolsos y cuántos reembolsos de más de 100 USD hubo en abril (Q-061)</option><option value="3">4. Cuántos reembolsos de más de 100 USD hubo en abril de 2027</option><option value="4">5. Qué temas se repiten en los 250 documentos de arquitectura</option><option value="5">6. Si cambiamos la base de datos de la plataforma, qué servicios y qué equipos se ven afectados</option><option value="6">7. Cuál es el saldo de la cuenta de Fabián Lugo</option></select></label>
+</div></div>
+<p class="rg12l2-q" id="rg12l2-p"></p>
+<div class="btns" id="rg12l2-b" role="group" aria-label="Técnica elegida"></div>
+<ul class="rg12l2-r" id="rg12l2-j" aria-label="Justificación"></ul>
+<div class="readout texto" id="rg12l2-out" aria-live="polite"></div></div><div class="ml"><b>En la práctica</b><p><b>Un agente sin topes, en el papel.</b> En la revisión del diseño, alguien propone habilitar el agente para finanzas sin tope de pasos ni de costo, «para no limitarlo». Rubén Aldana lo prueba con una pregunta ambigua: el agente se queda buscando, reformulando y volviendo a buscar durante varios minutos, y el costo solo se vería en el informe del mes, no en una queja. El equipo adopta la corrección de siempre: un presupuesto de pasos y de tiempo, un evaluador que se abstiene cuando dos reformulaciones no mejoran, y una alerta cuando una consulta supera un costo por pregunta.</p></div><div class="ml"><b>En la práctica</b><p><b>Q-061 en el carril agéntico.</b> Rubén Aldana arma el carril para finanzas con el bucle de siete pasos, un tope de ocho pasos y la herramienta <code>finance_sql_read</code> sobre la vista <code>v_reembolsos</code>. Óscar repite su pregunta y recibe las dos mitades con sus citas; compara los números con el informe que tiene en su hoja de cálculo: 312 y 41. Irene Castaño pide que la herramienta solo esté disponible para <code>grp-finanzas</code>, que la vista se revise con la delegada de protección de datos y que se agreguen al conjunto dorado tres preguntas de conteo con respuesta conocida. Valeria Quintero decide que el carril agéntico entre en julio, junto con las áreas de técnicos y de finanzas, y no en la salida del 7 de junio: la versión 5 ya cumple los criterios y no hay motivo para sumarle riesgo. El carril tendrá su propio presupuesto de latencia y se ofrecerá también como respuesta asíncrona.</p></div></section>
+<section><h2>La práctica recomendada</h2><div class="prose"><p>Una búsqueda resuelve la mayoría de las preguntas, y para las que no, hay tres técnicas con costos y riesgos propios: el agente cuando hay que combinar fuentes, el grafo cuando la pregunta es sobre el conjunto o sobre relaciones, y la consulta a una tabla cuando la respuesta es un número. Ninguna reemplaza a las demás, y cada una pide más disciplina: límites de pasos, permisos en cada llamada, resúmenes con permisos heredados, consultas validadas y trazas completas.</p><p>La práctica recomendada: <b>Agrega pasos solo cuando el conjunto dorado muestre preguntas que una búsqueda no resuelve.</b></p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿Por qué una búsqueda por similitud no responde «qué cambió entre la versión 3 y la 4»?</summary><p>Porque trae los fragmentos más parecidos a la pregunta, que serán casi todos de una sola versión. Hay que traer cada versión con su filtro y contrastarlas.</p></details><details><summary>¿Qué cuatro pasos tiene el bucle de un RAG agéntico y qué lo detiene?</summary><p>Planificar, buscar, evaluar y responder, repitiendo si no alcanza. Lo detienen la evidencia suficiente o los límites: pasos, reintentos, tiempo y costo, tras los cuales se abstiene.</p></details><details><summary>¿Por qué un evaluador laxo es peor que uno estricto?</summary><p>Porque acepta el fragmento más parecido aunque no trate el tema y el agente responde sin respaldo. Un evaluador estricto prefiere abstenerse.</p></details><details><summary>¿Qué hereda el resumen de una comunidad en GraphRAG y por qué?</summary><p>La intersección de los permisos de todos los documentos que resume. Si no, quien lee el resumen leería, condensado, lo que no podía leer.</p></details><details><summary>¿Qué capa de seguridad de texto a SQL es la más importante y por qué no es el prompt?</summary><p>El rol de solo lectura en la base (con vistas, permisos y topes), porque aplica aunque el modelo escriba cualquier cosa. Un prompt es una petición, no una barrera.</p></details><details><summary>Si el 5 % de 60.000 consultas mensuales fuera de tipo Q-061 a 0,00235 USD, ¿cuánto sería al mes?</summary><p>3.000 consultas por 0,00235 son 7,05 USD al mes: mucho menos que los 91,20 USD de mandar todas por un agente de pregunta simple.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué es el patrón ReAct y en qué se diferencia de planificar todos los pasos antes de empezar?<small>Pista: busca «ReAct reasoning and acting language models».</small></li><li>¿Cómo funciona un algoritmo de detección de comunidades por modularidad, como el de Leiden?<small>Pista: busca «Leiden algorithm community detection modularity».</small></li><li>¿Qué es un plan de ejecución (<code>EXPLAIN</code>) en una base de datos y cómo puede servir para rechazar una consulta costosa antes de correrla?<small>Pista: busca «PostgreSQL EXPLAIN query plan cost estimate».</small></li><li>¿Qué es la seguridad por filas (<i>row-level security</i>) de PostgreSQL y cómo se escribe una política?<small>Pista: busca «PostgreSQL CREATE POLICY».</small></li><li>¿Qué diferencia hay entre un grafo de propiedades y un grafo de triples (RDF), y qué lenguajes de consulta usa cada uno (Cypher, SPARQL)?<small>Pista: busca «property graph vs RDF Cypher SPARQL».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://arxiv.org/abs/2404.16130" target="_blank" rel="noopener">From Local to Global: A Graph RAG Approach to Query-Focused Summarization <small>Edge y otros, 2024, el artículo de GraphRAG, en inglés</small></a><a class="vid" href="https://microsoft.github.io/graphrag/" target="_blank" rel="noopener">Documentación de GraphRAG <small>cómo se indexa y se consulta, en inglés</small></a><a class="vid" href="https://learn.microsoft.com/en-us/azure/search/agentic-retrieval-overview" target="_blank" rel="noopener">Agentic retrieval en Azure AI Search <small>un ejemplo público de recuperación agéntica como servicio, en inglés</small></a><a class="vid" href="https://arxiv.org/abs/2210.03629" target="_blank" rel="noopener">ReAct: Synergizing Reasoning and Acting in Language Models <small>Yao y otros, 2022, en inglés</small></a><a class="vid" href="https://genai.owasp.org/llmrisk/llm062025-excessive-agency/" target="_blank" rel="noopener">OWASP LLM06:2025 Excessive Agency <small>el riesgo de dar demasiadas herramientas a un agente, en inglés</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+  const $=s=>document.querySelector(s);
+  const f=n=>String(n).replace(/\B(?=(\d{3})+(?!\d))/g,'.');
+  const usd=l=>l?(l[0]*.20+l[1]*.80)/1e6:0;
+  const T={plan:{n:'PLANIFICAR',llm:[700,150],ms:900},buscar:{n:'BUSCAR',llm:null,ms:340},evaluar:{n:'EVALUAR',llm:[2200,80],ms:700},
+    sql:{n:'GENERAR Y EJECUTAR SQL',llm:[900,80],ms:740},reform:{n:'REFORMULAR',llm:[700,150],ms:900},resp:{n:'RESPONDER',llm:[3000,300],ms:1800},abst:{n:'ABSTENERSE',llm:[600,40],ms:600}};
+  function guion(q,ev,R){
+    const S=[];const add=(t,x,o)=>S.push(Object.assign({t,x},o||{}));
+    if(q==='s'){
+      add('plan','Una sola subpregunta: monto máximo de reembolso por cobro duplicado.');
+      add('buscar','Híbrida y reordenador: POL-FIN-012 v4, p. 3 (puntaje 0,91).');
+      add('evaluar','Alcanza: el fragmento dice «hasta 100 USD».');
+      add('resp','100 USD, con cita a POL-FIN-012 v4.',{llm:[2600,300],fin:'ok'});
+      return {S,fin:'ok'};
+    }
+    if(q==='c'){
+      add('plan','Tres subpreguntas: texto de la v3, texto de la v4 y conteo de reembolsos de abril.');
+      add('buscar','Filtro versión 3: POL-FIN-012 v3, p. 2: tope de 50 USD.',{ev:'el texto de la v3'});
+      add('buscar','Filtro versión 4: POL-FIN-012 v4, p. 3 y 4: 100 USD, motivo, comprobante y nota de crédito.',{ev:'el texto de la v4'});
+      add('evaluar','Los documentos alcanzan. Falta el número de abril: no está en ningún documento, hay que consultar la tabla.');
+      add('sql','SELECT count(*), sum(monto_usd > 100) FROM reembolsos WHERE fecha en abril: 312 y 41.',{ev:'el conteo de abril'});
+      add('evaluar','Alcanza: hay texto de las dos versiones y el conteo.');
+      add('resp','Cambió el tope (50 a 100 USD), el motivo y el comprobante; en abril hubo 312 reembolsos y 41 de más de 100 USD.',{fin:'ok'});
+      return {S,fin:'ok'};
+    }
+    add('plan','Una sola subpregunta: días de vacaciones de un empleado nuevo.');
+    add('buscar','Mejor fragmento: MAN-AT-021, p. 9 (puntaje 0,12). No habla de vacaciones.');
+    if(ev==='l'){
+      add('evaluar','Alcanza (criterio laxo): es el fragmento más parecido que hay.');
+      add('resp','Responde con un fragmento que no trata el tema: respuesta sin respaldo.',{fin:'mal'});
+      return {S,fin:'mal'};
+    }
+    add('evaluar','No alcanza: el fragmento no habla de vacaciones.');
+    for(let i=1;i<=R;i++){
+      add('reform','Intento '+i+': prueba «licencia», «días libres» y «empleado».');
+      add('buscar','Mejor fragmento: de nuevo uno que no habla de vacaciones (puntaje 0,1'+i+').');
+      add('evaluar','No alcanza.');
+    }
+    add('abst','Reintentos agotados: «no lo encontré en las fuentes a las que tienes acceso».',{fin:'ok'});
+    return {S,fin:'abst'};
+  }
+  let vistos=99;
+  function pintar(){
+    const q=$('#rg12l1-q').value,ev=$('#rg12l1-e').value,R=+$('#rg12l1-r').value,B=+$('#rg12l1-b').value;
+    $('#rg12l1-bo').textContent=B;$('#rg12l1-ro').textContent=R;
+    const g=guion(q,ev,R),total=g.S.length,corte=Math.min(total,B);
+    const n=Math.min(vistos,corte);
+    const ex=g.S.slice(0,n);
+    $('#rg12l1-ls').innerHTML=ex.map((s,i)=>{
+      const k=T[s.t],llm=s.llm||k.llm;
+      const cls=(s.fin==='ok'?' fin':(s.fin==='mal'?' mal':''));
+      const m=llm?`1 llamada al modelo · ${f(llm[0])} tokens de entrada, ${llm[1]} de salida · ${f(k.ms)} ms · ${usd(llm).toFixed(5).replace('.',',')} USD`:`sin llamada al modelo · ${k.ms} ms`;
+      return `<li class="rg12l1-c${cls}"><span class="rg12l1-h">PASO ${i+1} · ${k.n}</span><span class="rg12l1-t">${s.x}</span><span class="rg12l1-m">${m}</span></li>`}).join('');
+    let ms=0,us=0,ll=0,bu=0;
+    ex.forEach(s=>{const k=T[s.t],llm=s.llm||k.llm;ms+=k.ms;us+=usd(llm);if(llm)ll++;if(s.t==='buscar'||s.t==='sql')bu++});
+    const tot=`${n} paso${n===1?'':'s'}, ${ll} llamada${ll===1?'':'s'} al modelo, ${f(ms)} ms, ${us.toFixed(5).replace('.',',')} USD.`;
+    const ref=q==='s'?' Un RAG simple resuelve esta pregunta en 2.140 ms y 0,00076 USD.':(q==='c'?' Un RAG simple solo habría traído documentos: no puede contar los reembolsos de abril.':'');
+    let cls='',msg;
+    if(n===0){msg='Pulsa «Siguiente paso» o «Ejecutar todo». El agente aún no hizo nada.';}
+    else if(n<corte){msg=`Paso a paso: llevas ${n} de ${total}. Acumulado: ${tot}`;}
+    else if(total>B){
+      const reunido=g.S.slice(0,B).filter(s=>s.ev).map(s=>s.ev),falta=g.S.filter(s=>s.ev).map(s=>s.ev).filter(e=>!reunido.includes(e));
+      cls='warn';
+      msg=q==='n'?`Presupuesto de ${B} pasos agotado antes de terminar los reintentos. No hay evidencia: se abstiene igual, sin inventar. Acumulado: ${tot}`
+        :`Presupuesto de ${B} pasos agotado. Reunió: ${reunido.length?reunido.join(', '):'nada todavía'}. Falta: ${falta.join(', ')||'la redacción de la respuesta'}. Entrega una respuesta parcial o se abstiene; no inventa lo que falta. Acumulado: ${tot}`;
+    }else if(g.fin==='mal'){cls='warn';msg=`El evaluador laxo dejó pasar un fragmento que no responde, y el agente contestó sin respaldo. Acumulado: ${tot}`;}
+    else if(g.fin==='abst'){cls='ok';msg=`Se detuvo y se abstuvo tras ${R} reintento${R===1?'':'s'}: sin evidencia no hay respuesta. Acumulado: ${tot}`;}
+    else{cls='ok';msg=`Respondió y se detuvo con evidencia. Acumulado: ${tot}${ref}`;}
+    $('#rg12l1-out').innerHTML=`<span class="${cls}">${msg}</span>`;
+    $('#rg12l1-sig').disabled=n>=corte;
+  }
+  const todo=()=>{vistos=99;pintar()};
+  $('#rg12l1-sig').addEventListener('click',()=>{vistos=Math.min(vistos,99);if(vistos===99){vistos=0}vistos++;pintar()});
+  $('#rg12l1-todo').addEventListener('click',todo);
+  $('#rg12l1-ini').addEventListener('click',()=>{vistos=0;pintar()});
+  document.querySelectorAll('[id="12-lab-1"] select, [id="12-lab-1"] input').forEach(e=>{e.addEventListener('input',todo);e.addEventListener('change',todo)});
+  pintar();
+})();
+</script>
+<script>
+(function(){
+  const $=s=>document.querySelector(s);
+  const O=[['s','RAG simple'],['a','RAG agéntico'],['g','GraphRAG'],['q','Texto a SQL'],['n','Ninguna: dato vivo']];
+  const NOM={s:'RAG simple',a:'RAG agéntico',g:'GraphRAG',q:'Texto a SQL',n:'Ninguna: se consulta el sistema'};
+  const Q=[
+    {t:'¿Hasta qué monto puedo aprobar un reembolso por cobro duplicado sin pedirle autorización a finanzas?',b:'s',w:'La respuesta está en un solo párrafo de POL-FIN-012 v4. Búsqueda híbrida y reordenador alcanzan: 100 USD. Un agente haría lo mismo con más llamadas y más latencia.',c:'1 llamada al modelo · 2.140 ms · 0,00076 USD'},
+    {t:'¿Cuánto cuesta reconectar a un comercio?',b:'s',w:'La tabla completa de POL-FIN-020 es un fragmento (partición por estructura): 12 USD para Comercio. No hay nada que planificar.',c:'1 llamada al modelo · 2.140 ms · 0,00076 USD'},
+    {t:'¿Qué cambió entre la versión 3 y la 4 de la política de reembolsos y cuántos reembolsos de más de 100 USD hubo en abril de 2027?',b:'a',w:'Tiene dos partes de fuentes distintas: el texto de dos versiones (dos búsquedas con filtro de versión) y un conteo en una tabla. Hace falta planificar, usar dos herramientas y comprobar que cada parte esté resuelta: 312 reembolsos en abril, 41 de más de 100 USD.',c:'5 llamadas al modelo · unos 5.500 ms · 0,00235 USD'},
+    {t:'¿Cuántos reembolsos de más de 100 USD hubo en abril de 2027?',b:'q',w:'Es un conteo sobre una tabla. Ningún documento trae el número y un modelo no cuenta fragmentos: se genera una consulta SQL de solo lectura, validada, que da 41 de 312.',c:'1 o 2 llamadas al modelo y una consulta de decenas de milisegundos'},
+    {t:'¿Qué temas se repiten en los 250 documentos de arquitectura?',b:'g',w:'Es una pregunta global sobre todo el conjunto. Ninguna búsqueda trae 250 documentos: hace falta haber resumido de antemano comunidades de entidades relacionadas. Se paga al indexar, con una llamada al modelo por fragmento.',c:'costo alto al indexar · una respuesta global suele costar varias llamadas al modelo'},
+    {t:'Si cambiamos la base de datos de la plataforma, ¿qué servicios y qué equipos se ven afectados?',b:'g',o:'a',w:'Es una cadena de relaciones de varios saltos (servicio depende de servicio que depende de la base). El grafo ya las tiene extraídas. Un agente podría seguirlas con una búsqueda por salto, pero cada salto es una oportunidad de perder el camino.',c:'consulta al grafo: milisegundos · extraerlo costó al indexar'},
+    {t:'¿Cuál es el saldo de la cuenta de Fabián Lugo?',b:'n',w:'No es conocimiento que alguien escribió, es un dato vivo de una persona. No se recupera de documentos ni se indexa: se consulta al sistema (CRM o facturación) con una herramienta y los permisos de quien pregunta.',c:'una llamada a una herramienta con permisos'}];
+  const elegido=Q.map(()=>null);
+  function pintar(){
+    const i=+$('#rg12l2-s').value,q=Q[i];
+    $('#rg12l2-p').textContent=q.t;
+    $('#rg12l2-b').innerHTML=O.map(o=>`<button type="button" data-k="${o[0]}" aria-pressed="${elegido[i]===o[0]}">${o[1]}</button>`).join('');
+    const e=elegido[i];
+    if(e===null){$('#rg12l2-j').innerHTML='';}
+    else{
+      const ok=e===q.b,casi=!ok&&e===q.o;
+      let h=`<li class="${ok?'b':(casi?'o':'x')}"><b>${ok?'ES LA TÉCNICA QUE DEFIENDE EL CAPÍTULO':(casi?'ES ACEPTABLE, PERO HAY UNA MEJOR':'NO ES LA MÁS ADECUADA')}</b>${ok?'':'Elegiste: '+NOM[e]+'. '}${ok||casi?'':'Mejor: '+NOM[q.b]+'. '}${q.w}</li><li><b>COSTO DE LA MEJOR OPCIÓN (ILUSTRATIVO)</b>${q.c}</li>`;
+      if(!ok&&e!=='s'&&q.b==='s')h+='<li class="x"><b>COSTO DE MÁS</b>Elegiste una técnica con más pasos para una pregunta que una búsqueda resuelve: más latencia, más costo y más cosas que pueden fallar.</li>';
+      $('#rg12l2-j').innerHTML=h;
+    }
+    const hechas=elegido.filter(x=>x!==null).length;
+    let pts=0;elegido.forEach((x,k)=>{if(x===Q[k].b)pts+=2;else if(x&&x===Q[k].o)pts+=1});
+    const msg=hechas?`Llevas ${hechas} de ${Q.length} preguntas: ${pts} de ${hechas*2} puntos (2 por la técnica del capítulo, 1 por una aceptable).`:'Elige una técnica para ver la justificación.';
+    $('#rg12l2-out').innerHTML=`<span class="${hechas&&pts===hechas*2?'ok':''}">${msg}</span>`;
+  }
+  $('#rg12l2-b').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;elegido[+$('#rg12l2-s').value]=b.dataset.k;pintar();const n=$(`#rg12l2-b button[data-k="${b.dataset.k}"]`);if(n)n.focus()});
+  $('#rg12l2-s').addEventListener('change',pintar);
+  pintar();
+})();
+</script>
+</body>
+</html>

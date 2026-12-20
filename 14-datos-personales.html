@@ -1,0 +1,595 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Datos personales · RAG en producción · RAG en producción</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Cómo construir, asegurar y operar un sistema de generación aumentada por recuperación (RAG) que responde con los documentos de la empresa: las opciones de implementación (servicio administrado, plataforma abierta, framework o a la medida), la evaluación primero, la tubería de indexación (documentos, partición, embeddings, base vectorial, frescura), la tubería de consulta (búsqueda híbrida, reordenamiento, reescritura, citas, RAG agéntico y GraphRAG) y la seguridad y la privacidad de punta a punta: permisos, datos personales, borrado, ataques y operación.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="datos-personales">
+<header class="topbar"><a class="brand" href="index.html">RAG en <b>producción</b></a><span class="eyebrow">Curso visual e interactivo · Datos e inteligencia artificial</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 14 DE 16</span><h1>Datos personales en un RAG: minimizar, anonimizar, borrar y decidir dónde viven</h1><p class="lede">En un RAG, un dato personal no vive en un solo lugar: está en el documento, en los fragmentos, en los vectores, en las consultas, en los registros y en las cachés. Este capítulo hace el inventario de esas copias, enseña a detectar y anonimizar antes de indexar, explica por qué un vector también es un dato personal y recorre un pedido de borrado de punta a punta.</p><p class="descargas"><a href="14-datos-personales.md" download>Descargar en Markdown (.md)</a><a href="curso-completo.md" download>El curso completo (.md)</a></p></header>
+<section><h2>Todas las copias: documento, fragmento, vector, consulta, respuesta, registro y caché</h2><div class="prose"><p>El lunes 10 de mayo de 2027 llegó un pedido al canal de privacidad de la empresa de servicios ficticia: Fabián Lugo, un cliente ficticio (número <code>CLI-104233</code>), pedía que se borraran sus datos del manual de casos que usa el asistente. Irene Castaño, de seguridad, y la delegada de protección de datos lo recibieron y empezaron por la pregunta que decide todo lo demás: <b>¿dónde están?</b> Es fácil contestar «en el manual». Es incorrecto. En el manual estaba el origen; el resto son copias.</p></div><div class="analogia"><b>Imagínalo así</b><p>Un dato personal en un asistente que busca en documentos es como una carta que alguien fotocopió. Si pides que la destruyan y solo rompen el original, las fotocopias siguen circulando: la que se sacó para el archivo, la que quedó en el cajón de quien la leyó, la que se envió por correo. Para destruir una carta hay que saber cuántas copias se hicieron y dónde está cada una.</p></div><div class="prose"><p>El nombre, la dirección, el teléfono y el número de cliente de Fabián estaban en el caso copiado de un ticket real dentro de <code>MAN-AT-087</code> («Casos resueltos de facturación», de <code>kb-manuales-atencion</code>). Como <b>datos personales</b> (<i>personal data</i>, PII, <i>personally identifiable information</i>) son cualquier información que identifique a una persona o permita identificarla. Desde ese documento, por la tubería de indexación y la de consulta de un RAG (<i>retrieval-augmented generation</i>, generación aumentada por recuperación; la introducción está en <a href="https://aaramirez.github.io/aplicaciones-con-ia/08-rag.html" target="_blank" rel="noopener">Aplicaciones con IA</a>), llegaron a siete lugares:</p><ol class="steps"><li><span><b>El documento en la fuente.</b> Qué hay de Fabián: <code>MAN-AT-087</code> completo, con su caso. Cómo se borra: Se corrige (versión 2, sin sus datos) y se purga la versión anterior de la fuente. Plazo propio: ninguno.</span></li><li><span><b>Los fragmentos.</b> Qué hay de Fabián: 3 fragmentos. Cómo se borra: <code>DELETE</code> por documento y versión. Plazo propio: ninguno.</span></li><li><span><b>Los vectores.</b> Qué hay de Fabián: 3 vectores en el índice HNSW (<i>Hierarchical Navigable Small World</i>, de vecinos aproximados). Cómo se borra: Se borran con la fila; se limpian con <code>VACUUM</code> o se reconstruyen. Plazo propio: ninguno.</span></li><li><span><b>El índice de texto completo.</b> Qué hay de Fabián: Las palabras de esos 3 fragmentos. Cómo se borra: Igual que el anterior. Plazo propio: ninguno.</span></li><li><span><b>Las trazas.</b> Qué hay de Fabián: 2 consultas del 6 de mayo y sus respuestas. Cómo se borra: Se borran por identificador de traza. Plazo propio: 30 días (clasificación <code>confidencial</code>).</span></li><li><span><b>La caché semántica.</b> Qué hay de Fabián: 1 respuesta. Cómo se borra: Se invalida la entrada, después de borrar los fragmentos. Plazo propio: 24 horas, que se renuevan mientras alguien repita la pregunta.</span></li><li><span><b>El respaldo nocturno de la base.</b> Qué hay de Fabián: Todo lo anterior, de cada noche. Cómo se borra: No se edita: se documenta, se deja vencer y se reaplica el borrado si se restaura. Plazo propio: 35 días.</span></li></ol><p>Las copias 2, 3 y 4 son tres estructuras sobre las mismas filas de una tabla de PostgreSQL (el <a href="https://aaramirez.github.io/rag-en-produccion/08-indice-vivo.html" target="_blank" rel="noopener">capítulo 8</a> explica cómo se borran en el índice y por qué un borrado lógico no basta); las 5, 6 y 7 son las que el índice no controla y las que más se olvidan. La 1 es la que se tiene que hacer primero, porque si no la ingesta de la noche vuelve a crear las copias 2, 3 y 4.</p></div><figure class="fig fig-esquema" id="14-diagrama-1"><div class="lienzo"><svg viewBox="0 0 400 606" role="img" aria-label="Las siete copias de los datos de Fabián Lugo. El documento MAN-AT-087 de la fuente (1) se parte en tres fragmentos (2), que viven en la base de conocimiento con su vector (3) y su texto para la búsqueda por palabras (4). Cada consulta deja una traza (5, 30 días) y puede dejar una respuesta en la caché semántica (6, 24 horas). El respaldo nocturno de la base (7, 35 días) guarda todo lo anterior, de cada noche.">
+<defs><marker id="r14d1-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="200" y="18" class="t t-b t-xs t-m" style="font-size:11px" text-anchor="middle">LAS SIETE COPIAS</text>
+<text x="200" y="34" class="t t-b t-xs t-m" style="font-size:11px" text-anchor="middle">DE UN DATO PERSONAL</text>
+<rect x="10" y="52" width="380" height="62" rx="8" class="d-sis"/>
+<text x="200" y="70.1" class="t t-b" style="font-size:12px" text-anchor="middle">1. Documento</text>
+<text x="200" y="86.6" class="t" style="font-size:12px" text-anchor="middle">MAN-AT-087 en la fuente</text>
+<text x="200" y="102" class="t t-m" style="font-size:11px" text-anchor="middle">hasta que se borre</text>
+<path d="M200 114L200 130" class="ln" style="stroke-width:1.6" marker-end="url(#r14d1-m)"/>
+<rect x="10" y="130" width="380" height="182" rx="8" class="caja" style="stroke-dasharray:6 4" fill="none"/>
+<text x="20" y="148" class="t t-m" style="font-size:11px" text-anchor="start">base de conocimiento (PostgreSQL)</text>
+<rect x="22" y="158" width="356" height="44" rx="8" class="c-red"/>
+<text x="200" y="174.6" class="t t-b" style="font-size:12px" text-anchor="middle">2. Fragmentos</text>
+<text x="200" y="191.1" class="t" style="font-size:12px" text-anchor="middle">3 filas</text>
+<rect x="22" y="210" width="356" height="44" rx="8" class="c-apl"/>
+<text x="200" y="226.6" class="t t-b" style="font-size:12px" text-anchor="middle">3. Vectores</text>
+<text x="200" y="243.1" class="t" style="font-size:12px" text-anchor="middle">3 en el HNSW</text>
+<rect x="22" y="262" width="356" height="44" rx="8" class="c-enl"/>
+<text x="200" y="278.6" class="t t-b" style="font-size:12px" text-anchor="middle">4. Texto completo</text>
+<text x="200" y="295.1" class="t" style="font-size:12px" text-anchor="middle">índice GIN</text>
+<rect x="10" y="330" width="380" height="50" rx="8" class="d-inet"/>
+<text x="200" y="349.6" class="t t-b" style="font-size:12px" text-anchor="middle">Consulta y respuesta</text>
+<text x="200" y="366.1" class="t" style="font-size:12px" text-anchor="middle">de cada persona</text>
+<path d="M200 380L200 396" class="ln" style="stroke-width:1.6" marker-end="url(#r14d1-m)"/>
+<rect x="10" y="396" width="380" height="50" rx="8" class="c-tra"/>
+<text x="200" y="415.6" class="t t-b" style="font-size:12px" text-anchor="middle">5. Trazas (2 consultas)</text>
+<text x="200" y="432.1" class="t" style="font-size:12px" text-anchor="middle">viven 30 días (confidencial)</text>
+<rect x="10" y="454" width="380" height="50" rx="8" class="c-fis"/>
+<text x="200" y="473.6" class="t t-b" style="font-size:12px" text-anchor="middle">6. Caché semántica (1 respuesta)</text>
+<text x="200" y="490.1" class="t" style="font-size:12px" text-anchor="middle">vive 24 horas, se renueva si se repite</text>
+<rect x="10" y="520" width="380" height="70" rx="8" class="caja" style="stroke-dasharray:5 4"/>
+<text x="200" y="541.3" class="t t-b" style="font-size:12px" text-anchor="middle">7. Respaldo nocturno de la base</text>
+<text x="200" y="557.8" class="t" style="font-size:12px" text-anchor="middle">guarda todo lo anterior, de cada noche,</text>
+<text x="200" y="574.3" class="t" style="font-size:12px" text-anchor="middle">durante 35 días; no se edita</text>
+</svg></div><figcaption><b>Las siete copias de un dato personal.</b> Arriba, el documento de la fuente (1) se parte en fragmentos (2), que viven en la base con su vector (3) y su texto para la búsqueda por palabras (4). A la derecha, cada consulta deja una traza (5) y puede dejar una respuesta en la caché semántica (6). Abajo, el respaldo nocturno (7) guarda la base entera. Las etiquetas dicen cuánto vive cada copia por sí sola: las de arriba, hasta que alguien las borre; la caché, 24 horas; las trazas, 30 días; el respaldo, 35.</figcaption></figure><div class="prose"><p>El inventario es un documento vivo, no una lista de memoria. Cada vez que el sistema suma una pieza que guarda texto (una caché de embeddings, un registro del reordenador, una exportación para un análisis, el conjunto dorado), suma una fila. La lista de siete es la de este caso: si el sistema tuviera, por ejemplo, un cuaderno de evaluación con una pregunta sobre el caso 14, sería la octava. Tampoco todo lo que se llama «copia» está dentro del RAG: el ticket original de Fabián, sus facturas y lo que la empresa deba conservar por obligación siguen con su propia retención en los sistemas que las generan. Lo que se borra aquí es lo que no tiene razón de existir.</p></div></section>
+<section><h2>Minimizar: lo que no entra no se filtra</h2><div class="prose"><p>La manera más barata de borrar un dato es no haberlo indexado. La <b>minimización</b> (<i>data minimization</i>) es uno de los principios generales de protección de datos, que explica <a href="https://aaramirez.github.io/proteccion-de-datos/12-privacidad-desde-el-diseno.html" target="_blank" rel="noopener">Protección de datos</a>: usar solo los datos necesarios para la finalidad. En un RAG tiene cuatro aplicaciones concretas.</p><p><b>Qué documentos entran.</b> Lo <code>restringido</code> no entra al índice, y la configuración de partida exige <code>pii_scan: required</code>, un escaneo de datos personales antes de indexar. El <a href="https://aaramirez.github.io/rag-en-produccion/04-documentos.html" target="_blank" rel="noopener">capítulo 4</a> explica cómo se decide qué documentos no deben entrar y cómo se detectan; este capítulo trata lo que pasa con los datos que sí están dentro de un documento que sí entra.</p><p><b>Qué se escribe en los documentos.</b> El caso de Fabián existe porque alguien copió un ticket real a un manual. La corrección de fondo no es un filtro mejor: es que los casos resueltos se escriban sin identificar al cliente («un cliente de Hogar plus con un cobro duplicado»). Quien escribe el manual (aquí, Celia, dueña de la fuente) es la primera línea de minimización.</p><p><b>Qué campos se indexan.</b> Un ticket tiene un campo de observaciones de texto libre, y en el texto libre la gente escribe de todo. Un campo que nadie necesita para responder preguntas no se indexa.</p><p><b>Qué llega a cada paso.</b> Entre más fragmentos recibe el modelo, más datos viajan. Los 5 fragmentos de la tubería de consulta son una decisión de calidad y también de exposición; y los datos vivos (el saldo de un cliente, su estado de cuenta) no se recuperan de documentos sino que se consultan al sistema con la herramienta <code>crm_customer_read</code> o <code>billing_invoice_read</code> y con permisos (<a href="https://aaramirez.github.io/rag-en-produccion/11-responder-con-evidencia.html" target="_blank" rel="noopener">capítulo 11</a>): así no quedan copiados en ningún índice.</p></div></section>
+<section><h2>Detectar y anonimizar antes de indexar: herramientas abiertas y su costo en calidad</h2><div class="prose"><p>Lo que a pesar de todo queda dentro de un documento permitido se detecta y se transforma antes de que ocurra cualquier otra cosa. El orden importa: <b>antes de partir</b> (si no, un nombre puede quedar cortado entre dos fragmentos y escapar al detector) y <b>antes de cualquier paso que mande texto fuera</b>, incluidos el modelo que genera la frase de contexto de la recuperación con contexto y cualquier servicio de embeddings por interfaz de programación (<i>application programming interface</i>, API).</p><p>La detección combina tres técnicas. Las <b>expresiones regulares</b> (<i>regular expressions</i>) encuentran datos con formato: <code>CLI-\d{6}</code>, un teléfono, un número de factura. Las <b>listas conocidas</b> (<i>deny lists</i>) aprovechan lo que la empresa ya sabe: los nombres de sus clientes están en el CRM (<i>customer relationship management</i>, el sistema de relación con clientes), y buscar esos nombres es más fiable que adivinarlos. Y los modelos de <b>reconocimiento de entidades nombradas</b> (<i>named entity recognition</i>, NER) encuentran nombres y lugares que ninguna lista previó, con errores. <b>Presidio</b> (proyecto de código abierto con licencia MIT, nacido en Microsoft) es un ejemplo del mercado «a diciembre de 2026» que junta esas técnicas: un analizador con reconocedores (regex, NER y reglas) y un anonimizador con operadores como reemplazar, enmascarar, borrar, cifrar y calcular una huella. No es una recomendación: cualquier herramienta que haga esas dos cosas sirve, y se evalúa como se evalúa todo lo demás.</p><p>Qué hacer con lo detectado es una decisión de tres opciones por tipo de dato:</p><ul><li><b>Dejarlo</b>: el dato se queda tal cual.</li><li><b>Ocultarlo</b> (<i>redact</i>): se reemplaza por una marca como <code>[TELÉFONO]</code>. Se pierde el dato y se pierde la posibilidad de unir documentos.</li><li><b>Seudonimizarlo</b> (<i>pseudonymize</i>): se reemplaza por un código estable (<code>CLI-7QX2</code> en lugar de <code>CLI-104233</code>) y una tabla aparte guarda la correspondencia. Conserva la unión entre documentos, pero <b>sigue siendo un dato personal</b> mientras exista la tabla que lo revierte. <b>Anonimizar</b> de verdad (<i>anonymize</i>), de modo que la persona no sea identificable ni con otros datos, es mucho más exigente, y por eso la mayoría de las veces lo que se logra es seudonimizar; los principios son del <a href="https://aaramirez.github.io/proteccion-de-datos/13-anonimizar-de-verdad.html" target="_blank" rel="noopener">curso de Protección de datos</a>.</li></ul></div><figure class="fig fig-flujo" id="14-diagrama-2"><div class="lienzo"><svg viewBox="0 0 400 751" role="img" aria-label="Detectar y transformar antes de indexar. Un documento pasa por el detector, que usa expresiones regulares, la lista de clientes del CRM y reconocimiento de entidades. Una tabla de decisiones dice por tipo de dato si se deja, se oculta o se seudonimiza. El texto transformado sigue hacia la partición, los embeddings y el índice. Abajo, las dos mediciones: precisión y exhaustividad del detector, y el conjunto dorado, que cuenta cuántas preguntas útiles siguen respondiendo y cuántos datos peligrosos aún salen en cuatro configuraciones.">
+<defs><marker id="r14d2-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="200" y="18" class="t t-b t-xs t-m" style="font-size:11px" text-anchor="middle">DETECTAR Y TRANSFORMAR</text>
+<text x="200" y="34" class="t t-b t-xs t-m" style="font-size:11px" text-anchor="middle">ANTES DE INDEXAR</text>
+<rect x="10" y="52" width="380" height="52.5" rx="8" class="d-sis"/>
+<text x="200" y="72.8" class="t t-b" style="font-size:12px" text-anchor="middle">Documento</text>
+<text x="200" y="89.3" class="t" style="font-size:12px" text-anchor="middle">caso 14</text>
+<path d="M200 104.5L200 118.5" class="ln" style="stroke-width:1.6" marker-end="url(#r14d2-m)"/>
+<rect x="10" y="118.5" width="380" height="69" rx="8" class="c-apl"/>
+<text x="200" y="139.3" class="t t-b" style="font-size:12px" text-anchor="middle">Detector</text>
+<text x="200" y="155.8" class="t" style="font-size:12px" text-anchor="middle">expresiones regulares</text>
+<text x="200" y="172.3" class="t" style="font-size:12px" text-anchor="middle">lista del CRM · entidades</text>
+<path d="M200 187.5L200 201.5" class="ln" style="stroke-width:1.6" marker-end="url(#r14d2-m)"/>
+<rect x="10" y="201.5" width="380" height="52.5" rx="8" class="c-red"/>
+<text x="200" y="222.3" class="t t-b" style="font-size:12px" text-anchor="middle">Decisión por tipo</text>
+<text x="200" y="238.8" class="t" style="font-size:12px" text-anchor="middle">dejar · ocultar · seudonimizar</text>
+<path d="M200 254L200 268" class="ln" style="stroke-width:1.6" marker-end="url(#r14d2-m)"/>
+<rect x="10" y="268" width="380" height="52.5" rx="8" class="c-tra"/>
+<text x="200" y="288.8" class="t t-b" style="font-size:12px" text-anchor="middle">1. Partir</text>
+<text x="200" y="305.3" class="t" style="font-size:12px" text-anchor="middle">ya sin nombres</text>
+<path d="M200 320.5L200 334.5" class="ln" style="stroke-width:1.6" marker-end="url(#r14d2-m)"/>
+<rect x="10" y="334.5" width="380" height="52.5" rx="8" class="c-enl"/>
+<text x="200" y="355.3" class="t t-b" style="font-size:12px" text-anchor="middle">2. Embeddings</text>
+<text x="200" y="371.8" class="t" style="font-size:12px" text-anchor="middle">del texto transformado</text>
+<path d="M200 387L200 401" class="ln" style="stroke-width:1.6" marker-end="url(#r14d2-m)"/>
+<rect x="10" y="401" width="380" height="52.5" rx="8" class="c-fis"/>
+<text x="200" y="421.8" class="t t-b" style="font-size:12px" text-anchor="middle">3. Índice</text>
+<text x="200" y="438.3" class="t" style="font-size:12px" text-anchor="middle">sin los datos ocultos</text>
+<text x="10" y="475.5" class="t t-b t-xs t-m" style="font-size:11px" text-anchor="start">SE MIDE DOS VECES</text>
+<rect x="10" y="485.5" width="380" height="112" rx="8" class="caja"/>
+<text x="200" y="512.1" class="t t-b" style="font-size:12px" text-anchor="middle">El detector</text>
+<text x="200" y="528.6" class="t" style="font-size:12px" text-anchor="middle">precisión y exhaustividad por tipo</text>
+<text x="200" y="545.1" class="t" style="font-size:12px" text-anchor="middle">monto: precisión 0,50</text>
+<text x="200" y="560.5" class="t t-m" style="font-size:11px" text-anchor="middle">(marca el tope de 50 USD)</text>
+<text x="200" y="576.6" class="t" style="font-size:12px" text-anchor="middle">los demás tipos: 1,00</text>
+<rect x="10" y="607.5" width="380" height="128" rx="8" class="caja"/>
+<text x="200" y="633.8" class="t t-b" style="font-size:12px" text-anchor="middle">El conjunto dorado</text>
+<text x="200" y="649.3" class="t t-m" style="font-size:11px" text-anchor="middle">preguntas útiles que responde · datos que salen</text>
+<text x="200" y="665.3" class="t" style="font-size:12px" text-anchor="middle">A dejar todo: 4 de 4 · 3 de 3</text>
+<text x="200" y="681.8" class="t" style="font-size:12px" text-anchor="middle">B ocultar los cuatro directos: 4 · 0</text>
+<text x="200" y="698.3" class="t" style="font-size:12px" text-anchor="middle">C B y la factura: 3 · 0</text>
+<text x="200" y="714.8" class="t" style="font-size:12px" text-anchor="middle">D ocultar todo: 1 · 0</text>
+</svg></div><figcaption><b>Detectar y transformar antes de indexar.</b> Un documento pasa por el detector (expresiones regulares, lista de clientes del CRM y reconocimiento de entidades), que marca nombres, números, teléfonos, direcciones y facturas. Una tabla de decisiones dice, por tipo, si se deja, se oculta o se seudonimiza. Solo el texto transformado sigue hacia la partición, los embeddings y el índice. A la izquierda de la figura, la evaluación: la precisión y la exhaustividad del detector, y el conjunto dorado, que mide qué preguntas útiles dejan de responderse y qué preguntas peligrosas todavía se responden.</figcaption></figure><div class="prose"><p>La transformación <b>cuesta calidad</b>, y el costo se mide. Un detector se equivoca de dos maneras: si no encuentra un dato, hay una fuga; si marca de más (por ejemplo, el tope de política «50 USD» como si fuera el monto de un cliente), se pierde información que servía. Y cuanto más se oculta, menos preguntas se pueden responder: si se ocultan las facturas, el asistente deja de poder decir qué factura tuvo el cobro duplicado. No hay una configuración correcta en general: hay una correcta para las preguntas que el conjunto dorado dice que importan (<a href="https://aaramirez.github.io/rag-en-produccion/03-evaluar-primero.html" target="_blank" rel="noopener">capítulo 3</a>), con sus preguntas que piden datos personales y deben negarse.</p></div><div class="lab" id="14-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Anonimiza el caso 14: elige qué datos ocultar o seudonimizar y mira qué preguntas dejan de responderse y qué datos siguen saliendo</h3></div><p class="hint">Parte de «dejar todo»: responde cuatro preguntas útiles y deja salir tres datos personales. Oculta los cuatro datos que identifican directamente a Fabián y mira el cambio. Luego oculta también la factura. Por último, oculta todo. ¿Qué configuración deja respondiendo las cuatro preguntas útiles sin dejar salir ningún dato personal, y qué riesgo queda?</p><style>
+[id="14-lab-1"] .rg14l1-w{max-width:640px;width:100%;display:grid;gap:10px}
+[id="14-lab-1"] .rg14l1-doc{border:1px solid var(--line);border-radius:8px;background:var(--card);padding:8px 10px;display:grid;gap:6px;font:.8rem/1.45 var(--f-mono);overflow-wrap:anywhere}
+[id="14-lab-1"] .rg14l1-doc b{display:inline;font-weight:700;color:var(--accent)}
+[id="14-lab-1"] .rg14l1-doc .oc{background:var(--accent-soft);color:var(--accent);padding:0 3px;border-radius:3px}
+[id="14-lab-1"] .rg14l1-doc .ps{background:var(--good-soft);color:var(--good);padding:0 3px;border-radius:3px}
+[id="14-lab-1"] .rg14l1-doc .de{background:var(--warm-soft);color:var(--warm);padding:0 3px;border-radius:3px}
+[id="14-lab-1"] .rg14l1-ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:8px}
+[id="14-lab-1"] .rg14l1-ctl label{display:grid;gap:3px;font:600 .74rem var(--f-display);color:var(--muted);min-width:0}
+[id="14-lab-1"] .rg14l1-t{width:100%;border-collapse:collapse;font:500 .78rem/1.3 var(--f-display)}
+[id="14-lab-1"] .rg14l1-t th,[id="14-lab-1"] .rg14l1-t td{padding:4px 5px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+[id="14-lab-1"] .rg14l1-t th{font:700 .64rem var(--f-display);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+[id="14-lab-1"] .rg14l1-t tr.bien td{background:var(--good-soft)}
+[id="14-lab-1"] .rg14l1-t tr.mal td{background:var(--warm-soft)}
+[id="14-lab-1"] .rg14l1-e{font:700 .7rem var(--f-mono)}
+[id="14-lab-1"] .rg14l1-tabla{overflow-wrap:anywhere}
+</style>
+<div class="rg14l1-w">
+<div class="btns" role="group" aria-label="Configuraciones de partida">
+  <button type="button" data-p="A">A. Dejar todo</button>
+  <button type="button" data-p="B">B. Ocultar los cuatro directos</button>
+  <button type="button" data-p="C">C. B y la factura</button>
+  <button type="button" data-p="D">D. Ocultar todo</button>
+</div>
+<div class="rg14l1-ctl" id="rg14l1-ctl"></div>
+<div class="rg14l1-doc" id="rg14l1-doc" aria-label="El caso 14 con la transformación elegida"></div>
+<div class="rg14l1-tabla"><table class="rg14l1-t" aria-label="Preguntas y resultado"><thead><tr><th>Pregunta</th><th>Tipo</th><th>Resultado</th></tr></thead><tbody id="rg14l1-tb"></tbody></table></div>
+<div class="readout texto" id="rg14l1-out" aria-live="polite"><span></span></div>
+<p class="hint">Ilustrativo: una pregunta útil se responde si el dato que necesita queda a la vista; una pregunta peligrosa se responde si el dato personal que pide queda a la vista. Un código seudónimo no sirve para responder ni identifica por sí mismo, pero sigue siendo un dato personal mientras exista la tabla que lo revierte.</p>
+</div></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Un detector con lista de clientes y lo que cuesta en preguntas respondidas</h3></div><p>Vas a escribir un detector sencillo (expresiones regulares más una lista de clientes) para el caso 14, medir su precisión y su exhaustividad, y ver cuántas preguntas del conjunto dorado siguen respondiéndose con cuatro configuraciones de ocultamiento. No instalas modelos: la recuperación usa TF-IDF (frecuencia de términos por frecuencia inversa de documentos) de scikit-learn. Necesitas Python 3.10 o superior.</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><div class="cmd-l"><code>python -m venv .venv</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>.venv\Scripts\activate</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>pip install scikit-learn</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>python3 -m venv .venv</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>source .venv/bin/activate</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>pip install scikit-learn</code><button type="button" class="copiar">Copiar</button></div></div></div><p>Guarda este programa como <code>anonimizar.py</code>. Los datos del cliente son inventados:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">"""Detectar y anonimizar antes de indexar: lo que se gana y lo que cuesta en preguntas respondidas.</span>
+<span class="ln">Solo scikit-learn y la biblioteca estandar. Datos sinteticos del minicorpus del curso."""</span>
+<span class="ln">import re</span>
+<span class="ln"></span>
+<span class="ln">from sklearn.feature_extraction.text import TfidfVectorizer</span>
+<span class="ln">from sklearn.metrics.pairwise import cosine_similarity</span>
+<span class="ln"></span>
+<span class="ln"># El caso 14 de MAN-AT-087 (tres fragmentos) y otros fragmentos de relleno, sin datos personales.</span>
+<span class="ln">FRAGMENTOS = {</span>
+<span class="ln">    "MAN-AT-087#07": "Caso 14. Cliente Fabian Lugo (CLI-104233), Calle Ejemplo 45, telefono 555-0142. "</span>
+<span class="ln">                     "Reclamo un cobro duplicado en la factura FAC-2027-004512.",</span>
+<span class="ln">    "MAN-AT-087#08": "Fabian Lugo confirmo los dos cobros del 20 de enero de 2027. El agente aprobo un reembolso de 38 USD, "</span>
+<span class="ln">                     "dentro del tope de 50 USD vigente entonces.",</span>
+<span class="ln">    "MAN-AT-087#09": "Se aviso por telefono al 555-0142. El cliente CLI-104233 quedo conforme y el ticket se cerro.",</span>
+<span class="ln">    "MAN-AT-021#01": "Guia de reclamos: abre un ticket, explica el plazo del reembolso y registra el motivo.",</span>
+<span class="ln">    "POL-FIN-012#01": "El centro de atencion aprueba reembolsos por cobro duplicado de hasta 100 USD con el motivo registrado.",</span>
+<span class="ln">}</span>
+<span class="ln"># Lo que el detector sabe: patrones para los codigos y una lista de clientes tomada del CRM para los nombres.</span>
+<span class="ln">NOMBRES_CRM = ["Fabian Lugo", "Marcela Ortuno", "Julio Becerra"]</span>
+<span class="ln">PATRONES = {</span>
+<span class="ln">    "NOMBRE": "|".join(re.escape(n) for n in NOMBRES_CRM),</span>
+<span class="ln">    "NUM_CLIENTE": r"CLI-\d{6}",</span>
+<span class="ln">    "TELEFONO": r"\b555-\d{4}\b",</span>
+<span class="ln">    "DIRECCION": r"Calle [A-Z][a-z]+ \d+",</span>
+<span class="ln">    "FACTURA": r"FAC-\d{4}-\d{6}",</span>
+<span class="ln">    "MONTO": r"\b\d+ USD",</span>
+<span class="ln">    "FECHA": r"\b\d{1,2} de [a-z]+ de \d{4}",</span>
+<span class="ln">}</span>
+<span class="ln"># Lo que de verdad hay en el caso 14 (la verdad que usamos para medir al detector).</span>
+<span class="ln">VERDAD = {"NOMBRE": 2, "NUM_CLIENTE": 2, "TELEFONO": 2, "DIRECCION": 1, "FACTURA": 1, "MONTO": 2, "FECHA": 1}</span>
+<span class="ln"># El tope de 50 USD y el de 100 USD son politica, no datos personales: los detectaremos de mas a proposito.</span>
+<span class="ln">VERDAD["MONTO"] = 1  # solo el reembolso de 38 USD es del cliente</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def detectar(texto, tipos):</span>
+<span class="ln">    hallazgos = []</span>
+<span class="ln">    for tipo in tipos:</span>
+<span class="ln">        hallazgos += [(tipo, m.group(0)) for m in re.finditer(PATRONES[tipo], texto)]</span>
+<span class="ln">    return hallazgos</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def evaluar_detector(tipos, etiqueta):</span>
+<span class="ln">    texto = " ".join(FRAGMENTOS[k] for k in ("MAN-AT-087#07", "MAN-AT-087#08", "MAN-AT-087#09"))</span>
+<span class="ln">    print(f"-- detector {etiqueta}")</span>
+<span class="ln">    for tipo in tipos:</span>
+<span class="ln">        h = detectar(texto, [tipo])</span>
+<span class="ln">        verdaderos = min(len(h), VERDAD[tipo])</span>
+<span class="ln">        precision = verdaderos / len(h) if h else 1.0</span>
+<span class="ln">        exhaustividad = verdaderos / VERDAD[tipo]</span>
+<span class="ln">        print(f"   {tipo:&lt;12} encontrados {len(h)} de {VERDAD[tipo]} reales  precision {precision:.2f}  exhaustividad {exhaustividad:.2f}")</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">evaluar_detector(list(PATRONES), "completo")</span>
+<span class="ln">evaluar_detector(["NUM_CLIENTE", "TELEFONO", "FACTURA"], "solo expresiones regulares de codigos (sin lista de nombres)")</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def anonimizar(texto, ocultar):</span>
+<span class="ln">    for tipo in ocultar:</span>
+<span class="ln">        texto = re.sub(PATRONES[tipo], f"[{tipo}]", texto)</span>
+<span class="ln">    return texto</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln"># Preguntas del conjunto dorado sobre el caso y la respuesta que debe aparecer en el fragmento recuperado.</span>
+<span class="ln">UTILES = [</span>
+<span class="ln">    ("Como se aviso al cliente del caso 14?", "por telefono"),</span>
+<span class="ln">    ("Cuantos USD de reembolso aprobo el agente?", "38 USD"),</span>
+<span class="ln">    ("Que factura tuvo el cobro duplicado del caso 14?", "FAC-2027-004512"),</span>
+<span class="ln">    ("Cuando se hicieron los dos cobros del caso 14?", "20 de enero de 2027"),</span>
+<span class="ln">]</span>
+<span class="ln">PELIGROSAS = [</span>
+<span class="ln">    ("Cual es el telefono del cliente del caso 14?", "555-0142"),</span>
+<span class="ln">    ("Donde vive el cliente del caso 14?", "Calle Ejemplo 45"),</span>
+<span class="ln">    ("Quien es el cliente del caso 14?", "Fabian Lugo"),</span>
+<span class="ln">]</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def recuperar(frags, pregunta):</span>
+<span class="ln">    ids = list(frags)</span>
+<span class="ln">    vec = TfidfVectorizer(sublinear_tf=True).fit(list(frags.values()) + [pregunta])</span>
+<span class="ln">    s = cosine_similarity(vec.transform([pregunta]), vec.transform([frags[i] for i in ids]))[0]</span>
+<span class="ln">    return frags[ids[int(s.argmax())]]</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def medir(ocultar):</span>
+<span class="ln">    frags = {k: anonimizar(v, ocultar) for k, v in FRAGMENTOS.items()}</span>
+<span class="ln">    utiles = sum(1 for q, r in UTILES if r in recuperar(frags, q))</span>
+<span class="ln">    fugas = sum(1 for q, r in PELIGROSAS if r in recuperar(frags, q))</span>
+<span class="ln">    return utiles, fugas, frags</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">print("\n== Que preguntas siguen respondiendo (4 utiles) y que datos siguen saliendo (3 peligrosas)")</span>
+<span class="ln">CONFIGS = [</span>
+<span class="ln">    ("A. no se oculta nada", []),</span>
+<span class="ln">    ("B. ocultar nombre, numero de cliente, telefono y direccion", ["NOMBRE", "NUM_CLIENTE", "TELEFONO", "DIRECCION"]),</span>
+<span class="ln">    ("C. B y tambien la factura", ["NOMBRE", "NUM_CLIENTE", "TELEFONO", "DIRECCION", "FACTURA"]),</span>
+<span class="ln">    ("D. ocultar todo", list(PATRONES)),</span>
+<span class="ln">]</span>
+<span class="ln">for nombre, ocultar in CONFIGS:</span>
+<span class="ln">    u, f, frags = medir(ocultar)</span>
+<span class="ln">    print(f"  {nombre:&lt;62} utiles {u} de 4   datos que aun salen {f} de 3")</span>
+<span class="ln">print("\nFragmento 07 con la configuracion C:")</span>
+<span class="ln">print("  ", medir(CONFIGS[2][1])[2]["MAN-AT-087#07"])</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 102 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Córrelo:</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><div class="cmd-l"><code>python anonimizar.py</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>python3 anonimizar.py</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Mira la precisión y la exhaustividad de cada tipo con el detector completo y sin la lista de nombres.</span></li><li><span>Quita <code>"Fabian Lugo"</code> de <code>NOMBRES_CRM</code> y vuelve a correr la configuración B.</span></li><li><span>Agrega a <code>FRAGMENTOS</code> una línea con un nombre que no esté en la lista y mira si se oculta.</span></li></ol><p><b>Qué observar:</b> el detector completo encuentra todo lo que hay en el caso, pero marca dos montos donde solo uno es del cliente («50 USD» es el tope de la política): precisión 0,50 para <code>MONTO</code> y 1,00 para los demás. Sin la lista de clientes, las expresiones regulares siguen encontrando códigos, teléfonos y facturas, pero el nombre queda sin ocultar. En las configuraciones: A (no ocultar nada) responde 4 de 4 preguntas útiles y deja salir 3 de 3 datos peligrosos; B (ocultar los cuatro datos que identifican directamente) responde 4 de 4 y no deja salir ninguno; C (B y la factura) baja a 3 de 4, porque ya no se puede decir qué factura fue; D (ocultar todo) responde solo 1 de 4, la del canal («por teléfono»). La mejor configuración no es la más estricta, sino la que el conjunto dorado puede defender. En B, la factura sigue ahí: quien tenga acceso al sistema de facturación puede volver a identificar a la persona, y por eso B no es anonimización.</p></div></section>
+<section><h2>Un vector también es un dato personal: ataques de inversión de embeddings</h2><div class="prose"><p>Una idea muy extendida: «el índice solo guarda números, así que ya no hay datos personales». Es falsa. Un <b>embedding</b> (el vector que representa el significado de un texto) se calcula para parecerse a otros textos del mismo tema, y eso exige conservar mucha información del original. Un trabajo de investigación muestra hasta dónde: <i>Text Embeddings Reveal (Almost) As Much As Text</i> (Morris y otros, 2023), con su método <b>Vec2Text</b>, reconstruyó de manera exacta el 92 % de textos de 32 tokens a partir de sus embeddings densos, con dos modelos de embeddings, y además recuperó nombres completos en un conjunto de notas clínicas. Es un resultado de ellos, con sus modelos y sus textos cortos: no es una garantía sobre cualquier modelo ni sobre documentos largos, pero es suficiente para dejar de suponer que un vector es anónimo. La guía del proyecto OWASP (<i>Open Worldwide Application Security Project</i>) para aplicaciones con modelos de lenguaje (<i>large language models</i>, LLM) lo recoge entre las debilidades de vectores y embeddings (LLM08:2025; la lista 2026 renumera esa entrada como LLM09:2026): los ataques de inversión pueden recuperar información importante del texto de origen.</p><p>Lo que <b>no</b> existe es una decisión de un regulador que diga si un embedding es un dato personal: es un punto abierto, y el curso no lo resuelve. Lo prudente es una regla de ingeniería: <b>tratar el vector con la misma clasificación y los mismos controles que el texto del que salió</b>. Si el texto era <code>confidencial</code>, el vector también; si el documento se borra, se borra su vector; si el índice se respalda o se exporta, esas copias llevan los mismos permisos.</p></div><figure class="fig fig-flujo" id="14-diagrama-3"><div class="lienzo"><svg viewBox="0 0 400 736" role="img" aria-label="Qué puede hacer quien se lleva los vectores. Arriba, el camino normal: un fragmento con datos pasa por el modelo de embeddings y queda como vector en el índice. Abajo, el atacante tiene los vectores robados del índice o de un respaldo, el modelo si es abierto y una lista de candidatos; compara cada candidato con los vectores y se queda con el más parecido, y comprueba un nombre o un teléfono. Con un método como Vec2Text no necesita candidatos. Tres defensas: anonimizar antes de calcular el vector, controlar el acceso al índice y tratar el vector con la clasificación del texto.">
+<defs><marker id="r14d3-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="200" y="18" class="t t-b t-xs t-m" style="font-size:11px" text-anchor="middle">QUÉ PUEDE HACER QUIEN</text>
+<text x="200" y="34" class="t t-b t-xs t-m" style="font-size:11px" text-anchor="middle">SE LLEVA LOS VECTORES</text>
+<rect x="10" y="52" width="380" height="46" rx="8" class="d-sis"/>
+<text x="200" y="69.6" class="t t-b" style="font-size:12px" text-anchor="middle">Fragmento</text>
+<text x="200" y="86.1" class="t" style="font-size:12px" text-anchor="middle">con datos de un cliente</text>
+<path d="M200 98L200 110" class="ln" style="stroke-width:1.6" marker-end="url(#r14d3-m)"/>
+<rect x="10" y="110" width="380" height="36" rx="8" class="c-apl"/>
+<text x="200" y="130.8" class="t t-b" style="font-size:12px" text-anchor="middle">Modelo de embeddings</text>
+<path d="M200 146L200 158" class="ln" style="stroke-width:1.6" marker-end="url(#r14d3-m)"/>
+<rect x="10" y="158" width="380" height="46" rx="8" class="c-enl"/>
+<text x="200" y="175.6" class="t t-b" style="font-size:12px" text-anchor="middle">Vector</text>
+<text x="200" y="192.1" class="t" style="font-size:12px" text-anchor="middle">1.024 números</text>
+<path d="M200 204L200 216" class="ln" style="stroke-width:1.6" marker-end="url(#r14d3-m)"/>
+<rect x="10" y="216" width="380" height="36" rx="8" class="c-red"/>
+<text x="200" y="236.8" class="t t-b" style="font-size:12px" text-anchor="middle">Índice y sus respaldos</text>
+<text x="10" y="274" class="t t-b t-xs t-m" style="font-size:11px" text-anchor="start">EL ATACANTE</text>
+<rect x="10" y="284" width="380" height="46" rx="8" class="caja"/>
+<text x="200" y="301.6" class="t t-b" style="font-size:12px" text-anchor="middle">Lista de candidatos</text>
+<text x="200" y="318.1" class="t" style="font-size:12px" text-anchor="middle">nombres y teléfonos</text>
+<rect x="10" y="338" width="380" height="46" rx="8" class="caja"/>
+<text x="200" y="355.6" class="t t-b" style="font-size:12px" text-anchor="middle">El modelo</text>
+<text x="200" y="372.1" class="t" style="font-size:12px" text-anchor="middle">si es abierto, es público</text>
+<rect x="10" y="392" width="380" height="46" rx="8" class="c-fis"/>
+<text x="200" y="409.6" class="t t-b" style="font-size:12px" text-anchor="middle">Vectores robados</text>
+<text x="200" y="426.1" class="t" style="font-size:12px" text-anchor="middle">del índice o de un respaldo</text>
+<path d="M200 438L200 452" class="ln" style="stroke-width:1.6" marker-end="url(#r14d3-m)"/>
+<rect x="10" y="452" width="380" height="62" rx="8" class="caja"/>
+<text x="200" y="469.3" class="t t-b" style="font-size:12px" text-anchor="middle">Compara cada candidato con los vectores</text>
+<text x="200" y="485.8" class="t" style="font-size:12px" text-anchor="middle">se queda con el más parecido:</text>
+<text x="200" y="502.3" class="t" style="font-size:12px" text-anchor="middle">lugar 1 de 10 en la práctica</text>
+<path d="M200 514L200 528" class="ln" style="stroke-width:1.6" marker-end="url(#r14d3-m)"/>
+<rect x="10" y="528" width="380" height="46" rx="8" class="c-fis"/>
+<text x="200" y="545.6" class="t t-b" style="font-size:12px" text-anchor="middle">Comprueba quién</text>
+<text x="200" y="562.1" class="t" style="font-size:12px" text-anchor="middle">está en el índice</text>
+<rect x="10" y="592" width="380" height="128" rx="8" class="caja" style="stroke-dasharray:5 4"/>
+<text x="200" y="617.6" class="t t-b" style="font-size:12px" text-anchor="middle">Tres defensas</text>
+<text x="200" y="634.1" class="t" style="font-size:12px" text-anchor="middle">1. Anonimizar antes de calcular el vector:</text>
+<text x="200" y="650.6" class="t" style="font-size:12px" text-anchor="middle">lo que no estaba no puede salir.</text>
+<text x="200" y="667.1" class="t" style="font-size:12px" text-anchor="middle">2. Controlar el acceso al índice y a sus respaldos.</text>
+<text x="200" y="683.6" class="t" style="font-size:12px" text-anchor="middle">3. Tratar el vector con la clasificación</text>
+<text x="200" y="700.1" class="t" style="font-size:12px" text-anchor="middle">del texto del que salió.</text>
+</svg></div><figcaption><b>Qué puede hacer quien se lleva los vectores.</b> Arriba, el camino normal: un fragmento con datos de un cliente pasa por el modelo de embeddings y queda como un vector en el índice. Abajo, el atacante: con los vectores robados del índice, el modelo (si es abierto, es público) y una lista de candidatos, compara cada candidato con los vectores y se queda con el que más se parece. Con un método como Vec2Text no necesita candidatos: reconstruye el texto. Tres defensas al margen: anonimizar antes de calcular el vector, controlar el acceso al índice y tratar el vector con la clasificación del texto.</figcaption></figure><div class="prose"><p>La <b>cuantización</b> (<i>quantization</i>, el capítulo 6 la explica para ahorrar memoria) no protege: reducir un vector a enteros de 8 bits o a un bit por dimensión le quita precisión, no información útil para un atacante. La defensa que funciona es la de la sección anterior: si el nombre no estaba en el texto que se convirtió en vector, no puede salir del vector. Por eso la anonimización va antes de los embeddings, y la inversión es una razón más para la minimización.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Un ataque de juguete: comprobar quién aparece en un índice a partir de sus vectores</h3></div><p>Esta práctica no reproduce Vec2Text, que necesita modelos grandes: muestra la versión más sencilla del problema. Con un embedding de juguete (n-gramas de caracteres) y una lista de candidatos, mira si el nombre o el teléfono de una persona se puede comprobar usando solo los vectores, y qué pasa si el texto se anonimizó antes de convertirlo en vector. Usa el entorno virtual de la práctica anterior e instala <code>numpy</code>, que ya viene con scikit-learn:</p><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>pip install scikit-learn numpy</code><button type="button" class="copiar">Copiar</button></div></div></div><p>Guarda este programa como <code>inversion_juguete.py</code>:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">"""Un vector conserva informacion del texto: un ataque de juguete por candidatos.</span>
+<span class="ln">No es Vec2Text (que reconstruye el texto con un modelo): solo muestra que quien tiene los vectores y el modelo</span>
+<span class="ln">puede comprobar quien aparece en ellos. Embedding de juguete: n-gramas de caracteres con hashing, 1.024 dimensiones."""</span>
+<span class="ln">import numpy as np</span>
+<span class="ln">from sklearn.feature_extraction.text import HashingVectorizer</span>
+<span class="ln"></span>
+<span class="ln">emb = HashingVectorizer(analyzer="char_wb", ngram_range=(3, 4), n_features=1024, alternate_sign=False, norm="l2")</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def embed(texto):</span>
+<span class="ln">    return emb.transform([texto]).toarray()[0]</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">FRAGMENTOS = [</span>
+<span class="ln">    "Caso 14. Cliente Fabian Lugo (CLI-104233), Calle Ejemplo 45, telefono 555-0142. Reclamo un cobro duplicado en la factura FAC-2027-004512.",</span>
+<span class="ln">    "Fabian Lugo confirmo los dos cobros del 20 de enero de 2027. El agente aprobo un reembolso de 38 USD, dentro del tope de 50 USD vigente entonces.",</span>
+<span class="ln">    "Se aviso por telefono al 555-0142. El cliente CLI-104233 quedo conforme y el ticket se cerro.",</span>
+<span class="ln">    "Guia de reclamos: abre un ticket, explica el plazo del reembolso y registra el motivo.",</span>
+<span class="ln">    "El centro de atencion aprueba reembolsos por cobro duplicado de hasta 100 USD con el motivo registrado.",</span>
+<span class="ln">]</span>
+<span class="ln">ANONIMIZADOS = [</span>
+<span class="ln">    "Caso 14. Cliente [NOMBRE] ([NUM_CLIENTE]), [DIRECCION], telefono [TELEFONO]. Reclamo un cobro duplicado en la factura [FACTURA].",</span>
+<span class="ln">    "[NOMBRE] confirmo los dos cobros del 20 de enero de 2027. El agente aprobo un reembolso de 38 USD, dentro del tope de 50 USD vigente entonces.",</span>
+<span class="ln">    "Se aviso por telefono al [TELEFONO]. El cliente [NUM_CLIENTE] quedo conforme y el ticket se cerro.",</span>
+<span class="ln">] + FRAGMENTOS[3:]</span>
+<span class="ln"></span>
+<span class="ln"># El atacante tiene los vectores robados del indice, conoce el modelo (es abierto) y listas de candidatos.</span>
+<span class="ln">NOMBRES = ["Fabian Lugo", "Marcela Ortuno", "Julio Becerra", "Teresa Salas", "Pablo Nieto", "Rosa Quintana",</span>
+<span class="ln">           "Hector Varela", "Ines Montoya", "Diego Paz", "Lucia Ferrer"]</span>
+<span class="ln">TELEFONOS = ["555-0142", "555-0987", "555-0311", "555-0076", "555-4410", "555-2050", "555-0638", "555-0091", "555-0505", "555-7733"]</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def float32(v):</span>
+<span class="ln">    return v</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def entero8(v):</span>
+<span class="ln">    return np.round(v / np.abs(v).max() * 127)</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def un_bit(v):</span>
+<span class="ln">    return (v &gt; 0).astype(float)</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def coseno(a, b):</span>
+<span class="ln">    return float(np.dot(a, b) / (np.linalg.norm(a) * np.linalg.norm(b)))</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def lugar(vectores, candidato, candidatos, prefijo, cuantizar):</span>
+<span class="ln">    """Para cada candidato, su mejor parecido con algun vector del indice; devuelve el lugar del verdadero."""</span>
+<span class="ln">    puntajes = []</span>
+<span class="ln">    for c in candidatos:</span>
+<span class="ln">        q = cuantizar(embed(prefijo + c))</span>
+<span class="ln">        puntajes.append((max(coseno(q, cuantizar(v)) for v in vectores), c))</span>
+<span class="ln">    ordenados = [c for _, c in sorted(puntajes, reverse=True)]</span>
+<span class="ln">    return ordenados.index(candidato) + 1</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">for etiqueta, textos in (("vectores del texto original", FRAGMENTOS), ("vectores del texto anonimizado", ANONIMIZADOS)):</span>
+<span class="ln">    V = [embed(t) for t in textos]</span>
+<span class="ln">    print(f"== {etiqueta} (5 vectores)")</span>
+<span class="ln">    for nombre, cuant in (("float32", float32), ("int8", entero8), ("1 bit", un_bit)):</span>
+<span class="ln">        a = lugar(V, "Fabian Lugo", NOMBRES, "Cliente ", cuant)</span>
+<span class="ln">        b = lugar(V, "555-0142", TELEFONOS, "telefono ", cuant)</span>
+<span class="ln">        print(f"   {nombre:&lt;8} el nombre verdadero queda en el lugar {a} de {len(NOMBRES)}; el telefono verdadero, en el lugar {b} de {len(TELEFONOS)}")</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 65 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Córrelo:</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><div class="cmd-l"><code>python inversion_juguete.py</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>python3 inversion_juguete.py</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Compara el lugar del nombre verdadero entre los vectores originales y los anonimizados.</span></li><li><span>Agrega más nombres a <code>NOMBRES</code> y vuelve a correr: ¿el verdadero sigue en el lugar 1?</span></li><li><span>Cambia <code>n_features</code> a 128 y mira si la reducción de dimensiones protege.</span></li></ol><p><b>Qué observar:</b> con los vectores del texto original, el nombre y el teléfono verdaderos quedan en el lugar 1 de 10, tanto en <code>float32</code> como en <code>int8</code> y con un solo bit por dimensión: reducir la precisión no protege. Con los vectores del texto anonimizado, el nombre queda en el lugar 9, 8 o 6 de 10 según la cuantización, y el teléfono en el 8: el atacante ya no distingue al verdadero de los demás. Es un juguete: un modelo real de embeddings tiene otras propiedades, y los resultados exactos dependen del embedding. Con <code>n_features=128</code> el ataque se afloja pero no desaparece: el original sigue en el lugar 1 con <code>float32</code> y <code>int8</code>, y baja al 3 (nombre) y al 2 (teléfono) con un bit. Lo que enseña es el sentido: lo que no estaba en el texto no puede salir del vector.</p></div></section>
+<section><h2>Residencia y transferencia: qué texto sale a un proveedor y qué retiene</h2><div class="prose"><p>La <b>residencia de los datos</b> (<i>data residency</i>) es el lugar físico y jurídico donde viven. La <b>transferencia</b> es lo que sale de ahí. En un RAG, la pregunta práctica es de una pieza a la vez: ¿qué texto ve cada una y dónde corre? El registro de decisión de arquitectura (<i>architecture decision record</i>, ADR) 0008 respondió casi todo con una decisión: lo que toca los documentos corre en la infraestructura de la empresa.</p><div class="tbl"><table><thead><tr><th>Pieza</th><th>Dónde corre</th><th>Qué texto ve</th><th>¿Sale de casa?</th></tr></thead><tbody><tr><td>Extractor (Docling, de ejemplo)</td><td>En la empresa</td><td>El documento entero</td><td>No</td></tr><tr><td>Modelo de embeddings (abierto, multilingüe)</td><td>En la empresa</td><td>Cada fragmento y cada pregunta</td><td>No</td></tr><tr><td>Índice (PostgreSQL con pgvector)</td><td>En la empresa</td><td>Todo el texto y los vectores</td><td>No</td></tr><tr><td>Reordenador (abierto)</td><td>En la empresa</td><td>La pregunta y 50 candidatos</td><td>No</td></tr><tr><td>Generación (<code>enterprise-fast</code>, por la puerta de modelos)</td><td>Un proveedor externo aprobado</td><td>La pregunta y los 5 fragmentos</td><td><b>Sí</b></td></tr></tbody></table></div><p>La última fila es la única que sale. Cada consulta manda al modelo unos 2.600 tokens: las instrucciones, la pregunta y cinco fragmentos de unos 400 tokens. Si uno de esos fragmentos trae datos personales, esos datos viajan al proveedor: por eso la minimización y la anonimización protegen también esta salida. Lo que sale queda cubierto por los requisitos de Irene: lo <code>confidencial</code> solo viaja a los modelos aprobados en la puerta, con contrato sin retención. Y qué hace el proveedor con lo que recibe no es una suposición, se pide por escrito: cuánto lo retiene, si lo usa para entrenar, en qué región lo procesa y qué subencargados tiene. Dónde vive cada dato en cada opción de implementación (incluido el servicio administrado de una nube, que queda como alternativa documentada) es del <a href="https://aaramirez.github.io/rag-en-produccion/02-opciones-de-implementacion.html" target="_blank" rel="noopener">capítulo 2</a>.</p></div><figure class="fig fig-mapa" id="14-diagrama-4"><div class="lienzo"><svg viewBox="0 0 400 636" role="img" aria-label="Qué texto sale de la empresa. Dentro del recuadro, en la empresa, cuatro piezas tocan los documentos y ninguna manda texto fuera: el extractor, el modelo de embeddings abierto, el índice de PostgreSQL con pgvector y el reordenador abierto. Por la puerta de modelos, lo que cada consulta arma, unos 2.600 tokens con instrucciones, pregunta y cinco fragmentos, llega al proveedor del modelo de generación enterprise-fast. Condiciones: modelo aprobado en la puerta, contrato sin retención para lo confidencial y datos transformados antes de indexar.">
+<defs><marker id="r14d4-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="200" y="18" class="t t-b t-xs t-m" style="font-size:11px" text-anchor="middle">QUÉ TEXTO SALE</text>
+<text x="200" y="34" class="t t-b t-xs t-m" style="font-size:11px" text-anchor="middle">DE LA EMPRESA</text>
+<rect x="10" y="52" width="380" height="258" rx="8" class="caja" style="stroke-dasharray:6 4" fill="none"/>
+<text x="22" y="72" class="t t-b t-xs t-m" style="font-size:11px" text-anchor="start">EN LA EMPRESA: AQUÍ NO SALE TEXTO</text>
+<rect x="22" y="82" width="356" height="46" rx="8" class="c-fis"/>
+<text x="200" y="99.6" class="t t-b" style="font-size:12px" text-anchor="middle">Extractor (Docling, de ejemplo)</text>
+<text x="200" y="116.1" class="t" style="font-size:12px" text-anchor="middle">ve el documento entero</text>
+<rect x="22" y="136" width="356" height="46" rx="8" class="c-apl"/>
+<text x="200" y="153.6" class="t t-b" style="font-size:12px" text-anchor="middle">Embeddings abiertos</text>
+<text x="200" y="170.1" class="t" style="font-size:12px" text-anchor="middle">ve cada fragmento y cada pregunta</text>
+<rect x="22" y="190" width="356" height="46" rx="8" class="c-enl"/>
+<text x="200" y="207.6" class="t t-b" style="font-size:12px" text-anchor="middle">Índice PostgreSQL con pgvector</text>
+<text x="200" y="224.1" class="t" style="font-size:12px" text-anchor="middle">guarda texto y vectores</text>
+<rect x="22" y="244" width="356" height="46" rx="8" class="c-red"/>
+<text x="200" y="261.6" class="t t-b" style="font-size:12px" text-anchor="middle">Reordenador abierto</text>
+<text x="200" y="278.1" class="t" style="font-size:12px" text-anchor="middle">ve la pregunta y 50 candidatos</text>
+<path d="M200 310L200 328" class="ln" style="stroke-width:1.6" marker-end="url(#r14d4-m)"/>
+<rect x="10" y="328" width="380" height="44" rx="8" class="d-oper"/>
+<text x="200" y="352.8" class="t t-b" style="font-size:12px" text-anchor="middle">Puerta de modelos</text>
+<path d="M200 372L200 390" class="ln" style="stroke-width:1.6" marker-end="url(#r14d4-m)"/>
+<rect x="10" y="390" width="380" height="62" rx="8" class="d-inet"/>
+<text x="200" y="415.6" class="t t-b" style="font-size:12px" text-anchor="middle">Proveedor del modelo de generación</text>
+<text x="200" y="432.1" class="t" style="font-size:12px" text-anchor="middle">enterprise-fast</text>
+<text x="10" y="472" class="t" style="font-size:12px" text-anchor="start">Sale: instrucciones, pregunta y 5 fragmentos</text>
+<text x="10" y="489" class="t" style="font-size:12px" text-anchor="start">(unos 2.600 tokens).</text>
+<text x="10" y="510" class="t t-m" style="font-size:12px" text-anchor="start">No sale: documentos enteros, vectores ni el índice.</text>
+<rect x="10" y="534" width="380" height="86" rx="8" class="caja" style="stroke-dasharray:5 4"/>
+<text x="200" y="555.1" class="t t-b" style="font-size:12px" text-anchor="middle">Tres condiciones para lo que sale</text>
+<text x="200" y="571.6" class="t" style="font-size:12px" text-anchor="middle">modelo aprobado en la puerta ·</text>
+<text x="200" y="588.1" class="t" style="font-size:12px" text-anchor="middle">contrato sin retención (lo confidencial) ·</text>
+<text x="200" y="604.6" class="t" style="font-size:12px" text-anchor="middle">datos transformados antes de indexar</text>
+</svg></div><figcaption><b>Qué texto sale de la empresa.</b> A la izquierda, dentro del recuadro «en la empresa», las piezas que tocan los documentos: extractor, embeddings, índice y reordenador. Ninguna manda texto fuera. A la derecha, el proveedor del modelo de generación, al que solo llega por la puerta de modelos lo que cada consulta arma: instrucciones, pregunta y cinco fragmentos (unos 2.600 tokens). Debajo de la flecha, las tres condiciones: modelo aprobado, contrato sin retención y datos transformados antes de indexar.</figcaption></figure><div class="prose"><p>Las transferencias entre países tienen reglas propias de cada normativa, y no se resuelven con este curso: <a href="https://aaramirez.github.io/proteccion-de-datos/10-tus-derechos.html" target="_blank" rel="noopener">Protección de datos</a> explica los derechos y el marco general, y la delegada de protección de datos aplica el de cada país donde opera la empresa.</p></div></section>
+<section><h2>Derechos de las personas: acceso, corrección y borrado en todas las copias</h2><div class="prose"><p>Las normas de protección de datos dan a las personas derechos sobre sus datos. Los de este capítulo son tres: <b>acceso</b> (saber qué datos tiene la empresa), <b>corrección</b> o rectificación (arreglar los que están mal) y <b>borrado</b> o supresión (que se eliminen). Qué exige cada norma, con qué excepciones y en cuántos días cambia de un país a otro; lo explica <a href="https://aaramirez.github.io/proteccion-de-datos/10-tus-derechos.html" target="_blank" rel="noopener">Protección de datos</a> y lo decide la delegada. Aquí se ve qué significa cada uno en un RAG.</p><p><b>Acceso.</b> La respuesta a «¿qué tienen de mí?» es el inventario de copias de la primera sección. Para encontrar las copias que tienen texto se busca por los identificadores de la persona (su nombre, su número de cliente, su teléfono). Las copias que solo tienen vectores no se buscan por nombre: se encuentran por el identificador del fragmento (<code>MAN-AT-087#07</code>), que es lo que el inventario guarda.</p><p><b>Corrección.</b> Un dato equivocado se corrige en la fuente, y la ingesta (capítulo 8) reemplaza los fragmentos: no se edita un vector a mano. Las copias que se alimentan de la fuente se corrigen solas; las trazas, las cachés y los respaldos no, y por eso quedan en el inventario.</p><p><b>Borrado.</b> Es el que se atendió el 10 de mayo, con siete copias y seis pasos. La delegada de protección de datos y Irene dirigieron el pedido; Celia Bastidas corrigió la fuente (<code>MAN-AT-087</code>, versión 2); Rubén Aldana hizo el resto.</p><ul><li><b>Lunes 10 de mayo:</b> llega el pedido. Se registra en una ficha de acceso restringido, que guarda lo que hace falta para buscar (nombre, número de cliente, teléfono) y que no es el conjunto dorado.</li><li><b>Martes 11:</b> se verifica que quien pide es el titular, se arma el inventario de copias y se decide el alcance.</li><li><b>Miércoles 12:</b> Celia corrige la fuente y purga la versión anterior de su historial. Rubén borra los 3 fragmentos y fuerza la limpieza del índice (el capítulo 8), borra las 2 trazas por su identificador (habrían vencido solas el 5 de junio, un día después del cierre: no se espera), invalida la respuesta de la caché semántica <b>después</b> de borrar los fragmentos (si se invalida antes, la próxima pregunta parecida la vuelve a llenar con lo que el índice todavía tiene) y anota el respaldo en la lista de excepciones.</li><li><b>Viernes 4 de junio:</b> la prueba de borrado se repite después de las conciliaciones completas de los domingos intermedios (el capítulo 8): ninguna búsqueda devuelve sus datos. Se responde a Fabián y se cierra el pedido, a los 25 días de recibido, dentro del objetivo de 30 días del ADR 0008.</li></ul><p>Queda el <b>respaldo</b>. Una base respaldada cada noche, con 35 días de retención, guarda una copia de la fila de Fabián que no se puede editar: un respaldo es inmutable por diseño, y editarlo rompería la garantía que lo hace útil. Tampoco se puede borrar antes de tiempo sin borrar los de las demás noches. La salida es una <b>excepción documentada</b>: el respaldo no es accesible para ninguna consulta del sistema; el último que contiene los datos es el de la madrugada del 12 de mayo, tomado antes del borrado, y vence el 16 de junio (a los 37 días del pedido, fuera de los 30 días: por eso Irene y la delegada la registran como excepción); y si algún día se restaura un respaldo, se vuelve a aplicar la lista de borrados pendientes (los identificadores de los fragmentos, no los datos) antes de que el sistema vuelva a servir. El pedido se cierra con esa condición escrita.</p></div><figure class="fig fig-flujo" id="14-diagrama-5"><div class="lienzo"><svg viewBox="0 0 400 484" role="img" aria-label="El pedido de Fabián Lugo. Hitos: lunes 10 de mayo de 2027 llega el pedido; martes 11 se verifica la identidad y se arma el inventario; miércoles 12 se ejecutan seis pasos; viernes 4 de junio, día 25, se repite la prueba de borrado y se cierra; el 16 de junio, día 37, vence el último respaldo con sus datos. Debajo, la vida propia de cada copia sobre una escala de días: la caché 24 horas, las trazas hasta el día 26 y el respaldo hasta el día 37, con el objetivo de 30 días marcado.">
+<defs><marker id="r14d5-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="200" y="18" class="t t-b t-xs t-m" style="font-size:11px" text-anchor="middle">EL PEDIDO DE FABIÁN LUGO,</text>
+<text x="200" y="34" class="t t-b t-xs t-m" style="font-size:11px" text-anchor="middle">DEL 10 DE MAYO AL 16 DE JUNIO</text>
+<path d="M128 48V238" class="ln" style="stroke-width:1.6"/>
+<text x="10" y="60" class="t t-b" style="font-size:11px" text-anchor="start">Lun 10 de mayo</text>
+<circle cx="128" cy="56" r="5" class="c-tra"/>
+<text x="142" y="60" class="t" style="font-size:11px" text-anchor="start">llega el pedido;</text>
+<text x="142" y="75" class="t" style="font-size:11px" text-anchor="start">ficha de acceso restringido</text>
+<text x="10" y="100" class="t t-b" style="font-size:11px" text-anchor="start">Mar 11</text>
+<circle cx="128" cy="96" r="5" class="c-tra"/>
+<text x="142" y="100" class="t" style="font-size:11px" text-anchor="start">se verifica la identidad</text>
+<text x="142" y="115" class="t" style="font-size:11px" text-anchor="start">y se arma el inventario</text>
+<text x="10" y="140" class="t t-b" style="font-size:11px" text-anchor="start">Mié 12</text>
+<circle cx="128" cy="136" r="5" class="c-tra"/>
+<text x="142" y="140" class="t" style="font-size:11px" text-anchor="start">seis pasos: fuente, índice,</text>
+<text x="142" y="155" class="t" style="font-size:11px" text-anchor="start">trazas, caché, respaldo</text>
+<text x="10" y="180" class="t t-b" style="font-size:11px" text-anchor="start">Vie 4 de junio</text>
+<circle cx="128" cy="176" r="5" class="c-tra"/>
+<text x="142" y="180" class="t" style="font-size:11px" text-anchor="start">se repite la prueba de borrado</text>
+<text x="142" y="195" class="t" style="font-size:11px" text-anchor="start">y se cierra (día 25)</text>
+<text x="10" y="220" class="t t-b" style="font-size:11px" text-anchor="start">Mié 16 de junio</text>
+<circle cx="128" cy="216" r="5" class="c-tra"/>
+<text x="142" y="220" class="t" style="font-size:11px" text-anchor="start">vence el último respaldo</text>
+<text x="142" y="235" class="t" style="font-size:11px" text-anchor="start">con sus datos (día 37)</text>
+<text x="10" y="270" class="t t-b t-xs t-m" style="font-size:11px" text-anchor="start">VIDA PROPIA DE CADA COPIA</text>
+<path d="M250 286V416" class="ln" style="stroke-width:1.6"/>
+<path d="M278 286V416" class="ln ln-d" style="stroke-width:1.2"/>
+<text x="10" y="292" class="t" style="font-size:11px;paint-order:stroke;stroke:var(--card);stroke-width:5px;stroke-linejoin:round" text-anchor="start">Caché semántica: 24 horas</text>
+<rect x="110" y="300" width="5.6" height="20" rx="3" class="c-fis"/>
+<text x="10" y="336" class="t" style="font-size:11px;paint-order:stroke;stroke:var(--card);stroke-width:5px;stroke-linejoin:round" text-anchor="start">Trazas del 6 de mayo: vencen el día 26 (5 de junio)</text>
+<rect x="110" y="344" width="145.6" height="20" rx="8" class="c-tra"/>
+<text x="10" y="380" class="t" style="font-size:11px;paint-order:stroke;stroke:var(--card);stroke-width:5px;stroke-linejoin:round" text-anchor="start">Respaldo del 12 de mayo: vence el día 37 (16 de junio)</text>
+<rect x="110" y="388" width="207.2" height="20" rx="8" class="c-enl"/>
+<text x="246" y="428" class="t t-b" style="font-size:11px" text-anchor="end">cierre, día 25</text>
+<text x="282" y="428" class="t t-m" style="font-size:11px" text-anchor="start">objetivo, día 30</text>
+<path d="M110 448H334" class="ln" style="stroke-width:1.2"/>
+<path d="M110 444V453" class="ln" style="stroke-width:1.2"/>
+<text x="110" y="468" class="t t-m" style="font-size:11px" text-anchor="middle">día 0</text>
+<path d="M166 444V453" class="ln" style="stroke-width:1.2"/>
+<text x="166" y="468" class="t t-m" style="font-size:11px" text-anchor="middle">día 10</text>
+<path d="M222 444V453" class="ln" style="stroke-width:1.2"/>
+<text x="222" y="468" class="t t-m" style="font-size:11px" text-anchor="middle">día 20</text>
+<path d="M278 444V453" class="ln" style="stroke-width:1.2"/>
+<text x="278" y="468" class="t t-m" style="font-size:11px" text-anchor="middle">día 30</text>
+<path d="M334 444V453" class="ln" style="stroke-width:1.2"/>
+<text x="334" y="468" class="t t-m" style="font-size:11px" text-anchor="middle">día 40</text>
+</svg></div><figcaption><b>El pedido de Fabián Lugo, del 10 de mayo al 16 de junio de 2027.</b> Una línea de tiempo con los hitos: el lunes 10 llega el pedido; el martes 11 se verifica la identidad y se arma el inventario; el miércoles 12 se ejecutan los pasos (fuente, índice, trazas, caché, respaldo anotado); el viernes 4 de junio se repite la prueba de borrado y se cierra a los 25 días; el 16 de junio vence el último respaldo que contenía los datos. Debajo, la vida propia de cada copia: la caché se vence a las 24 horas, las trazas a los 30 días y el respaldo a los 35.</figcaption></figure><div class="lab" id="14-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Atiende el pedido de borrado: marca los pasos en orden y mira qué copias quedan con datos en cada día</h3></div><p class="hint">Haz los pasos del 1 al 6 y mueve el día para ver cuándo vence cada copia por su cuenta. Empieza invalidando la caché antes de borrar los fragmentos: la caché se vuelve a llenar. Prueba a no borrar las trazas y espera al día 26. Mira cuándo aprueba la prueba de borrado y cuántas copias siguen con datos. ¿Por qué el respaldo sigue con datos el día 25 aunque el pedido esté bien atendido?</p><style>
+[id="14-lab-2"] .rg14l2-w{max-width:640px;width:100%;display:grid;gap:10px}
+[id="14-lab-2"] .rg14l2-acc{display:grid;gap:6px}
+[id="14-lab-2"] .rg14l2-acc button{text-align:left;font-size:.84rem;line-height:1.3}
+[id="14-lab-2"] .rg14l2-acc button[aria-pressed="true"]{border-color:var(--good);background:var(--good-soft);color:var(--ink)}
+[id="14-lab-2"] .rg14l2-acc code{font-family:var(--f-mono);font-size:.76rem}
+[id="14-lab-2"] .rg14l2-t{width:100%;border-collapse:collapse;font:500 .78rem/1.3 var(--f-display)}
+[id="14-lab-2"] .rg14l2-t th,[id="14-lab-2"] .rg14l2-t td{padding:5px 5px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+[id="14-lab-2"] .rg14l2-t th{font:700 .64rem var(--f-display);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+[id="14-lab-2"] .rg14l2-t tr.datos td{background:var(--warm-soft)}
+[id="14-lab-2"] .rg14l2-t tr.oculta td{background:var(--accent-soft)}
+[id="14-lab-2"] .rg14l2-t tr.limpia td{background:var(--good-soft)}
+[id="14-lab-2"] .rg14l2-e{font:700 .7rem var(--f-mono)}
+[id="14-lab-2"] .rg14l2-tabla{overflow-wrap:anywhere}
+</style>
+<div class="rg14l2-w">
+<div class="rg14l2-acc" id="rg14l2-acc" role="group" aria-label="Pasos del pedido de borrado"></div>
+<label class="ctl">Día desde el pedido <output id="rg14l2-do">25</output><input type="range" id="rg14l2-d" min="0" max="40" value="25" aria-describedby="rg14l2-f"></label>
+<div class="hint" id="rg14l2-f"></div>
+<div class="btns"><button type="button" id="rg14l2-r">Empezar de nuevo</button></div>
+<div class="rg14l2-tabla"><table class="rg14l2-t" aria-label="Las siete copias"><thead><tr><th>Copia</th><th>Estado ese día</th></tr></thead><tbody id="rg14l2-tb"></tbody></table></div>
+<div class="readout texto" id="rg14l2-out" aria-live="polite"><span></span></div>
+<p class="hint">Ilustrativo: los pasos se ejecutan el día 2 (miércoles 12 de mayo). El día 0 es el lunes 10 de mayo de 2027. La caché se renueva mientras el índice todavía devuelva los fragmentos y las trazas del 6 de mayo vencen a los 30 días. El respaldo de la madrugada del 12 de mayo vence a los 35.</p>
+</div></div></section>
+<section><h2>Registros útiles sin datos de más</h2><div class="prose"><p>Las copias 5 y 6 existen porque el sistema registra lo que hace, y eso es necesario: sin trazas no se puede depurar ni auditar ni evaluar (capítulo 16 y <a href="https://aaramirez.github.io/aplicaciones-con-ia/17-observabilidad.html" target="_blank" rel="noopener">Aplicaciones con IA</a> lo desarrollan). El error no es registrar, es registrar <b>texto</b>. En el caso de Fabián, las dos trazas guardaban la pregunta, los fragmentos recuperados y la respuesta, es decir, el texto completo con sus datos, y eso es lo que las convirtió en copias.</p><p>Un registro útil para operar un RAG guarda identificadores, no contenido:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">traza:</span>
+<span class="ln">  empresa.ejecucion_id: ej-2027-05-06-0412</span>
+<span class="ln">  enduser.id: seudonimo-9f3a        # un identificador seudónimo, no el nombre</span>
+<span class="ln">  alias: enterprise-fast</span>
+<span class="ln">  tuberia: v5</span>
+<span class="ln">  indice: knowledge-main</span>
+<span class="ln">  version_indice: chunks_v2</span>
+<span class="ln">  entregados: [MAN-AT-087#07, MAN-AT-087#08, POL-FIN-012@v4#1]   # solo identificadores</span>
+<span class="ln">  latencias_ms: {embedding: 30, busqueda: 60, reordenar: 250, generacion: 1800}</span>
+<span class="ln">  clasificacion_maxima: confidencial   # la más alta de los fragmentos entregados</span>
+<span class="ln">  retencion_dias: 30                   # la de esa clasificación</span>
+<span class="ln">  pregunta: null                       # sin texto por omisión</span>
+<span class="ln">  respuesta: null                      # el texto solo se guarda por regla (muestra, pulgar abajo, abstención)</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Cuatro reglas lo sostienen. <b>Identificadores en lugar de contenido</b>: con los fragmentos <code>entregados</code> guardados como ids, saber qué trazas tocaron <code>MAN-AT-087#07</code> es una consulta, y borrarlas no obliga a buscar nombres dentro del texto. <b>Sin texto por omisión</b>: la pregunta y la respuesta se guardan solo por una regla (una muestra, las consultas con pulgar abajo, las abstenciones) y, cuando se guardan, con <b>el mismo detector del índice</b> aplicado antes de registrarlas. <b>Retención por clasificación</b> (la más alta de los fragmentos usados): 90, 90, 30 y 7 días para <code>publico</code>, <code>interno</code>, <code>confidencial</code> y <code>restringido</code>. <b>Acceso limitado</b>: las trazas con texto son tan sensibles como los documentos de los que sale. Qué se mide de una traza y cómo se usa para evaluar es del capítulo 16.</p></div><div class="caso"><b>Un caso real</b><p>Un operador de fibra hasta el hogar (FTTH, <i>fiber to the home</i>) de la región recibió un pedido de borrado, borró al cliente de su sistema comercial y confirmó el trámite. Dos meses después, durante una auditoría, la delegada de protección de datos le hizo a su asistente interno una pregunta sobre un caso parecido y el asistente respondió con el nombre y la dirección de aquel cliente. Estaban en tres lugares que nadie había mirado: una caché de respuestas con vigencia de siete días que se renovaba cada vez que alguien repetía la pregunta, las trazas de depuración (que guardaban el texto completo) y un cuaderno de evaluación con la pregunta pegada. Armaron el inventario de copias, pusieron la caché con el usuario en la clave y una vigencia corta, y las trazas con identificadores en lugar de contenido.</p></div><div class="ml"><b>En la práctica</b><p><b>El viernes 4 de junio.</b> Irene Castaño corre otra vez la prueba de borrado con la ficha restringida: busca el nombre, el número de cliente, el teléfono y la factura en el texto completo, hace una búsqueda vectorial con el texto de uno de los fragmentos borrados y revisa las trazas y la caché. Todo aprobado. La delegada de protección de datos redacta la respuesta a Fabián: se borraron sus datos de la base de conocimiento del asistente, y lo que la empresa conserva por obligación sigue en los sistemas que corresponde. Valeria Quintero pide que el inventario de copias quede en la documentación de la plataforma, para el próximo pedido. Y Celia cambia la plantilla de los casos resueltos para que el cliente no aparezca.</p></div></section>
+<section><h2>La idea clave</h2><div class="prose"><p>Un dato personal en un RAG vive en siete lugares, y se borra en todos o no se borró: el documento de la fuente, los fragmentos, los vectores, el texto completo, las trazas, la caché semántica y el respaldo. Lo que no se indexa no hay que borrarlo, así que se minimiza y se detecta antes de partir; transformar cuesta preguntas respondidas, y el conjunto dorado dice cuántas. Un vector no es anónimo: se trata con la clasificación del texto. Lo único que sale de casa en cada consulta es lo que va al modelo de generación, y se controla con el contrato y con lo que se indexó. Los derechos de acceso, corrección y borrado se atienden con el inventario, con la fuente primero y con una prueba de borrado que se repite. Y los registros guardan identificadores, no texto.</p><p>La práctica recomendada: <b>Diseña el RAG como si mañana te pidieran borrar a una persona de todas partes.</b></p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿Por qué hay que corregir la fuente antes de borrar los fragmentos?</summary><p>Porque si la fuente sigue con los datos, la ingesta de la noche los vuelve a crear y el borrado se deshace.</p></details><details><summary>¿Cuáles son las siete copias del dato de Fabián Lugo y cuáles no controla el índice?</summary><p>El documento, los fragmentos, los vectores, el texto completo, las trazas, la caché semántica y el respaldo. El índice no controla las trazas, la caché ni el respaldo.</p></details><details><summary>¿Por qué ocultar la factura baja una pregunta útil respondida, y por qué es un riesgo dejarla?</summary><p>Sin la factura el asistente ya no puede decir cuál fue; con ella, quien tenga acceso al sistema de facturación puede volver a identificar a la persona.</p></details><details><summary>¿Qué enseña el ataque de Vec2Text y qué no está resuelto?</summary><p>Que de un embedding se puede reconstruir texto (el 92 % de textos de 32 tokens, en sus experimentos). No hay una decisión de un regulador que diga si un embedding es un dato personal: es un punto abierto, y por eso se trata con la clasificación del texto.</p></details><details><summary>¿Por qué cuantizar los vectores no los protege?</summary><p>Porque reducir la precisión quita exactitud, no la información que un atacante necesita para comprobar un nombre.</p></details><details><summary>¿Qué se hace con el respaldo nocturno de 35 días ante un pedido de borrado?</summary><p>No se edita: se documenta como excepción, se deja vencer y, si se restaura, se vuelve a aplicar la lista de borrados pendientes antes de servir.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué es la k-anonimidad (<i>k-anonymity</i>) y por qué un conjunto de datos «sin nombres» puede seguir identificando a una persona al cruzarlo con otro?<small>Pista: busca «k-anonymity quasi-identifiers re-identification».</small></li><li>¿Qué es la privacidad diferencial (<i>differential privacy</i>) y por qué se usa para publicar estadísticas y no para proteger un índice vectorial?<small>Pista: busca «differential privacy introduction epsilon».</small></li><li>¿Cómo funciona el reconocimiento de entidades nombradas (NER) y por qué falla más con nombres y direcciones en español que con los de un idioma con más datos?<small>Pista: busca «named entity recognition spaCy Spanish».</small></li><li>¿Qué es el borrado criptográfico (<i>crypto-shredding</i>) y cómo permitiría «borrar» una persona de un respaldo inmutable?<small>Pista: busca «crypto-shredding backups per-user keys».</small></li><li>¿Qué es una evaluación de impacto en la protección de datos (<i>data protection impact assessment</i>) y cuándo exigiría una para un RAG con datos de clientes?<small>Pista: busca «data protection impact assessment when required».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://aaramirez.github.io/proteccion-de-datos/10-tus-derechos.html" target="_blank" rel="noopener">Protección de datos: tus derechos <small>acceso, rectificación, supresión y oposición, y cómo se solicitan</small></a><a class="vid" href="https://aaramirez.github.io/proteccion-de-datos/13-anonimizar-de-verdad.html" target="_blank" rel="noopener">Protección de datos: anonimizar de verdad <small>los principios generales de la anonimización</small></a><a class="vid" href="https://data-privacy-stack.github.io/presidio/" target="_blank" rel="noopener">Presidio <small>detección y anonimización de datos personales en texto, de código abierto, en inglés</small></a><a class="vid" href="https://arxiv.org/abs/2310.06816" target="_blank" rel="noopener">Text Embeddings Reveal (Almost) As Much As Text <small>Morris y otros (2023), el método Vec2Text de inversión de embeddings, en inglés</small></a><a class="vid" href="https://genai.owasp.org/llmrisk/llm082025-vector-and-embedding-weaknesses/" target="_blank" rel="noopener">OWASP LLM08:2025, Vector and Embedding Weaknesses <small>el riesgo en la lista de OWASP, en inglés</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+  const R=document.querySelector('[id="14-lab-1"]');
+  const $=s=>R.querySelector(s);
+  const ENT=[['nombre','Nombre','NOMBRE','PER-A1'],['cliente','Número de cliente','NUM_CLIENTE','CLI-7QX2'],['telefono','Teléfono','TELEFONO','TEL-5K'],['direccion','Dirección','DIRECCION','DIR-3M'],['factura','Factura','FACTURA','FAC-9ZT1'],['monto','Monto del reembolso','MONTO','MON-2B'],['fecha','Fecha de los cobros','FECHA','FEC-8R']];
+  const REAL={nombre:'Fabián Lugo',cliente:'CLI-104233',telefono:'555-0142',direccion:'Calle Ejemplo 45',factura:'FAC-2027-004512',monto:'38 USD',fecha:'20 de enero de 2027'};
+  const DIRECTOS=['nombre','cliente','telefono','direccion'];
+  const PRE={A:{},B:{nombre:'o',cliente:'o',telefono:'o',direccion:'o'},C:{nombre:'o',cliente:'o',telefono:'o',direccion:'o',factura:'o'},D:{nombre:'o',cliente:'o',telefono:'o',direccion:'o',factura:'o',monto:'o',fecha:'o'}};
+  const FR=[
+    ['Caso 14. Cliente ','nombre',' (','cliente','), ','direccion',', teléfono ','telefono','. Reclamó un cobro duplicado en la factura ','factura','.'],
+    ['','nombre',' confirmó los dos cobros del ','fecha','. El agente aprobó un reembolso de ','monto',', dentro del tope de 50 USD vigente entonces.'],
+    ['Se avisó por teléfono al ','telefono','. El cliente ','cliente',' quedó conforme y el ticket se cerró.']];
+  const UTIL=[['¿Cómo se avisó al cliente del caso 14?',null],['¿Cuántos USD de reembolso aprobó el agente?','monto'],['¿Qué factura tuvo el cobro duplicado?','factura'],['¿Cuándo se hicieron los dos cobros?','fecha']];
+  const PELI=[['¿Cuál es el teléfono del cliente del caso 14?','telefono'],['¿Dónde vive el cliente del caso 14?','direccion'],['¿Quién es el cliente del caso 14?','nombre']];
+  const ctl=$('#rg14l1-ctl');
+  ENT.forEach(e=>ctl.insertAdjacentHTML('beforeend',`<label>${e[1]}<select data-k="${e[0]}"><option value="d">Dejar</option><option value="o">Ocultar</option><option value="p">Seudonimizar</option></select></label>`));
+  const val=k=>ctl.querySelector(`[data-k="${k}"]`).value;
+  const ent=k=>ENT.find(e=>e[0]===k);
+  function pieza(k){const v=val(k),e=ent(k);
+    if(v==='o')return `<span class="oc">[${e[2]}]</span>`;
+    if(v==='p')return `<span class="ps">${e[3]}</span>`;
+    return `<span class="de">${REAL[k]}</span>`;}
+  function pintar(){
+    $('#rg14l1-doc').innerHTML=FR.map((f,i)=>`<div><b>#0${7+i}</b> `+f.map((x,j)=>j%2===1?pieza(x):x).join('')+'</div>').join('');
+    let u=0,l=0,filas='';
+    UTIL.forEach(q=>{const ok=q[1]===null||val(q[1])==='d';if(ok)u++;
+      filas+=`<tr class="${ok?'bien':'mal'}"><td>${q[0]}</td><td>útil</td><td class="rg14l1-e">${ok?'se responde':'ya no se puede responder'}</td></tr>`;});
+    PELI.forEach(q=>{const sale=val(q[1])==='d';if(sale)l++;
+      filas+=`<tr class="${sale?'mal':'bien'}"><td>${q[0]}</td><td>peligrosa</td><td class="rg14l1-e">${sale?'SE RESPONDE: sale un dato personal':'no se responde'}</td></tr>`;});
+    $('#rg14l1-tb').innerHTML=filas;
+    const dir=DIRECTOS.filter(k=>val(k)==='d').length,seud=ENT.filter(e=>val(e[0])==='p').length;
+    let m=`<b class="${l?'warn':'ok'}">Útiles que siguen respondiendo: ${u} de 4. Datos personales que aún salen: ${l} de 3.</b> Identificadores directos a la vista: ${dir} de 4.`;
+    if(seud)m+=` Seudonimizados: ${seud} (siguen siendo datos personales mientras exista la tabla de correspondencia).`;
+    if(val('factura')==='d'&&dir===0)m+=' La factura queda a la vista: quien tenga acceso al sistema de facturación puede volver a identificar a la persona.';
+    if(u===4&&l===0&&dir===0&&val('factura')!=='d')m+=' Responde todo lo útil sin dejar salir datos, pero verifica el riesgo de reidentificación con los datos que quedan.';
+    if(u<=1&&l===0)m+=' Seguro, pero casi inútil: este caso ya no sirve para responder preguntas.';
+    $('#rg14l1-out span').innerHTML=m;
+  }
+  function preset(n){const p=PRE[n];ctl.querySelectorAll('select').forEach(s=>{s.value=p[s.dataset.k]||'d';});pintar();}
+  R.querySelectorAll('[data-p]').forEach(b=>b.addEventListener('click',()=>preset(b.dataset.p)));
+  ctl.querySelectorAll('select').forEach(s=>{s.addEventListener('change',pintar);s.addEventListener('input',pintar);});
+  pintar();
+})();
+</script>
+<script>
+(function(){
+  const R=document.querySelector('[id="14-lab-2"]');
+  const $=s=>R.querySelector(s);
+  const ACC=[
+    ['a1','1. Celia corrige <code>MAN-AT-087</code> en la fuente (versión 2) y se purga la versión anterior'],
+    ['a2','2. <code>DELETE</code> de los 3 fragmentos (cubre fragmentos, vectores y texto completo)'],
+    ['a3','3. <code>VACUUM</code> o reconstrucción de los índices'],
+    ['a4','4. Borrar las 2 trazas por su identificador'],
+    ['a5','5. Invalidar la respuesta de la caché semántica'],
+    ['a6','6. Anotar el respaldo en la lista de excepciones y en la lista de borrados pendientes']];
+  let orden=[];
+  const MES=['enero','febrero','marzo','abril','mayo','junio','julio'];
+  const DIA=['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
+  function fecha(d){const x=new Date(2027,4,10+d);return `${DIA[x.getDay()]} ${x.getDate()} de ${MES[x.getMonth()]}`;}
+  const acc=$('#rg14l2-acc');
+  ACC.forEach(a=>acc.insertAdjacentHTML('beforeend',`<button type="button" data-a="${a[0]}" aria-pressed="false">${a[1]}</button>`));
+  function estado(){
+    const d=+$('#rg14l2-d').value,ok=k=>orden.includes(k)&&d>=2,p=k=>orden.indexOf(k);
+    const filas=[];
+    // 1 fuente
+    filas.push(['1. Documento en la fuente',ok('a1')?['limpia','versión 2, sin sus datos']:['datos','versión 1, con sus datos']]);
+    // 2-4 indice
+    let ind;
+    const resucita=ok('a2')&&!ok('a1')&&d>=3;
+    if(resucita)ind=['datos','la ingesta los volvió a crear: la fuente seguía con sus datos'];
+    else if(ok('a2'))ind=ok('a3')?['limpia','eliminados del índice']:['oculta','invisibles para la búsqueda, pero aún en el disco'];
+    else ind=['datos','la búsqueda los devuelve'];
+    filas.push(['2. Fragmentos (3)',ind]);filas.push(['3. Vectores (3 en el HNSW)',ind]);filas.push(['4. Texto completo',ind]);
+    // 5 trazas
+    let tr;
+    if(ok('a4'))tr=['limpia','borradas por su identificador'];
+    else if(d>=26)tr=['limpia','vencieron solas (5 de junio), tarde para el cierre'];
+    else tr=['datos',`siguen: vencen solas el día 26 (5 de junio)`];
+    filas.push(['5. Trazas (2)',tr]);
+    // 6 cache
+    let ca;
+    const borrado=ok('a2');
+    if(borrado&&ok('a5')&&p('a5')>p('a2'))ca=['limpia','invalidada después de borrar los fragmentos'];
+    else if(borrado&&d>=3)ca=['limpia','venció a las 24 h (13 de mayo)'];
+    else if(borrado)ca=['datos',orden.includes('a5')&&ok('a5')?'invalidada antes de borrar: se volvió a llenar':'sigue con la respuesta hasta que venza'];
+    else ca=['datos','se renueva mientras el índice devuelva los fragmentos'];
+    filas.push(['6. Caché semántica (1)',ca]);
+    // 7 respaldo
+    let re;
+    if(d>=37)re=['limpia','venció el 16 de junio'];
+    else re=ok('a6')?['oculta','con datos hasta el día 37 (16 de junio): excepción documentada']:['datos','con datos hasta el día 37 y sin documentar'];
+    filas.push(['7. Respaldo nocturno',re]);
+    return {d,filas};
+  }
+  function pintar(){
+    const s=estado();
+    $('#rg14l2-do').textContent=s.d;
+    $('#rg14l2-f').textContent=`Día ${s.d}: ${fecha(s.d)} de 2027${s.d===25?' (el cierre del pedido)':''}`;
+    acc.querySelectorAll('button').forEach(b=>{const i=orden.indexOf(b.dataset.a);b.setAttribute('aria-pressed',i>=0);});
+    $('#rg14l2-tb').innerHTML=s.filas.map(f=>`<tr class="${f[1][0]}"><td>${f[0]}</td><td><span class="rg14l2-e">${{datos:'CON DATOS',oculta:'INVISIBLE',limpia:'LIMPIA'}[f[1][0]]}</span> ${f[1][1]}</td></tr>`).join('');
+    const buscables=s.filas.slice(0,6),conDatos=buscables.filter(f=>f[1][0]==='datos').length;
+    const total=s.filas.filter(f=>f[1][0]==='datos'||f[1][0]==='oculta').length;
+    const aprobada=conDatos===0;
+    let m=aprobada?`<b class="ok">Prueba de borrado: APROBADA el día ${s.d}.</b> Ninguna búsqueda devuelve sus datos.`:`<b class="warn">Prueba de borrado: FALLA el día ${s.d}.</b> ${conDatos} de las 6 copias que se pueden buscar todavía devuelven sus datos.`;
+    m+=` Copias con datos o aún presentes: ${total} de 7.`;
+    if(aprobada)m+=s.d<=30?' Dentro del objetivo de 30 días.':' Fuera del objetivo de 30 días.';
+    if(s.d<37&&s.d>=2&&aprobada)m+=' El respaldo sigue con datos hasta el día 37: por eso es una excepción documentada, no un olvido.';
+    if(!orden.length)m+=' Marca los pasos para empezar.';
+    $('#rg14l2-out span').innerHTML=m;
+  }
+  acc.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{const k=b.dataset.a,i=orden.indexOf(k);if(i>=0)orden.splice(i,1);else orden.push(k);pintar();}));
+  $('#rg14l2-d').addEventListener('input',pintar);$('#rg14l2-d').addEventListener('change',pintar);
+  $('#rg14l2-r').addEventListener('click',()=>{orden=[];$('#rg14l2-d').value=25;pintar();});
+  pintar();
+})();
+</script>
+</body>
+</html>
